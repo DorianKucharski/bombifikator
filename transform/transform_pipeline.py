@@ -13,8 +13,10 @@ from reference_builder.background_remover import BackgroundRemover
 from sharedkernel.clients.anthropic_client import StructuredExtractionClient
 from sharedkernel.logger import get_logger
 from sharedkernel.utils.paths import ensure_directory
-from transform.character_prompt import build_character_prompt
 from transform.background_plate import render_plate
+from transform.character_blending import toned_into_scene, with_contact_shadow
+from transform.character_isolator import isolated_figure
+from transform.character_prompt import build_character_prompt
 from transform.character_renderer import paint_character
 from transform.person_compositor import paste_character, with_people_removed
 from transform.person_describer import build_system_prompt, describe_person
@@ -81,7 +83,8 @@ def transform_photo(
     if image is None:
         raise ValueError(f"unreadable photograph {image_path}")
 
-    people = PersonDetector(segmentation).detect(image)
+    detector = PersonDetector(segmentation)
+    people = detector.detect(image)
     LOGGER.info("people detected: count=%d", len(people))
     if not people:
         raise ValueError(f"no person found on {image_path}")
@@ -111,7 +114,11 @@ def transform_photo(
     for person in replaceable:
         people_mask |= dilated(person.mask, rendering.erase_dilation_ratio)
     composited = with_people_removed(
-            image, render_plate(editor, image, rendering.seed), people_mask, rendering.plate_feather_pixels)
+            image,
+            render_plate(editor, image, rendering.seed, rendering.plate_samples),
+            people_mask,
+            rendering.plate_feather_pixels,
+    )
     replaced = 0
     for assignment in _farthest_first(assignments, people_by_index):
         token = tokens.get(assignment.slug)
@@ -126,7 +133,11 @@ def transform_photo(
                 person.box.height,
                 rendering.seed + assignment.person_index,
         )
-        composited, _ = paste_character(composited, remover.cut_out(rendered), person.box)
+        figure = isolated_figure(
+                remover.cut_out(rendered), detector.detect(rendered), rendering.figure_reach_ratio)
+        toned = toned_into_scene(figure, image, person.box, rendering.scene_tone_strength)
+        composited, covered = paste_character(composited, toned, person.box)
+        composited = with_contact_shadow(composited, covered, rendering.shadow_darkness)
         replaced += 1
         LOGGER.info("person replaced: person=%d slug=%s token=%s box=%dx%d",
                     assignment.person_index, assignment.slug, token, person.box.width, person.box.height)
