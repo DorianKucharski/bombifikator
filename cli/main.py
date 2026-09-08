@@ -241,6 +241,57 @@ def transform_photo_command(
         LOGGER.info("assignment: person=%d slug=%s", assignment.person_index, assignment.slug)
 
 
+@transform_app.command("encode")
+def transform_encode_command(
+        input_dir: Path = typer.Argument(..., help="Katalog ze zdjeciami wejsciowymi"),
+        out: Path = typer.Argument(..., help="Katalog roboczy przebiegu"),
+        token: str = typer.Option(..., "--token", help="Token wytrenowanej postaci, jeden na caly przebieg"),
+        config_path: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
+) -> None:
+    from transform.staged_transform import encode_stage
+
+    config_provider = _config_provider(config_path)
+    tasks = encode_stage(
+            input_dir,
+            out,
+            token,
+            TransformPaths.from_config_provider(config_provider),
+            SegmentationConfig.from_config_provider(config_provider),
+            DescriptionConfig.from_config_provider(config_provider),
+            MatchingConfig.from_config_provider(config_provider),
+            RenderingConfig.from_config_provider(config_provider),
+    )
+    LOGGER.info("encode finished: tasks=%d out=%s", len(tasks), out)
+
+
+@transform_app.command("paint")
+def transform_paint_command(
+        out: Path = typer.Argument(..., help="Katalog roboczy przebiegu"),
+        lora: Path = typer.Option(None, "--lora", help="Plik LoRA, domyslnie z konfiguracji"),
+        config_path: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
+) -> None:
+    from transform.staged_transform import paint_stage
+
+    rendering = RenderingConfig.from_config_provider(_config_provider(config_path))
+    LOGGER.info("paint finished: painted=%d", paint_stage(out, lora or rendering.lora_path, rendering))
+
+
+@transform_app.command("composite")
+def transform_composite_command(
+        out: Path = typer.Argument(..., help="Katalog roboczy przebiegu"),
+        config_path: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
+) -> None:
+    from transform.staged_transform import composite_stage
+
+    config_provider = _config_provider(config_path)
+    finished = composite_stage(
+            out,
+            SegmentationConfig.from_config_provider(config_provider),
+            RenderingConfig.from_config_provider(config_provider),
+    )
+    LOGGER.info("composite finished: photos=%d out=%s", finished, out)
+
+
 @training_app.command("dataset")
 def training_dataset(
         config_path: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
