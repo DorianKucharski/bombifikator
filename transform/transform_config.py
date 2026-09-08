@@ -90,6 +90,10 @@ class RenderingConfig:
     render_pixels: int
     erase_dilation_ratio: float
     plate_feather_pixels: int
+    plate_samples: int
+    figure_reach_ratio: float
+    scene_tone_strength: float
+    shadow_darkness: float
 
     @classmethod
     def from_config_provider(cls, config_provider: ConfigProvider) -> "RenderingConfig":
@@ -108,4 +112,8 @@ class RenderingConfig:
                 render_pixels=config_provider.get_int("transform.rendering.render_pixels", 1024),
                 erase_dilation_ratio=config_provider.get_float("transform.rendering.erase_dilation_ratio", 0.02),
                 plate_feather_pixels=config_provider.get_int("transform.rendering.plate_feather_pixels", 25),
+                plate_samples=config_provider.get_int("transform.rendering.plate_samples", 3),
+                figure_reach_ratio=config_provider.get_float("transform.rendering.figure_reach_ratio", 0.02),
+                scene_tone_strength=config_provider.get_float("transform.rendering.scene_tone_strength", 0.35),
+                shadow_darkness=config_provider.get_float("transform.rendering.shadow_darkness", 0.35),
         )

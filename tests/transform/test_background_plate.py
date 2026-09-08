@@ -4,6 +4,7 @@ import unittest
 
 import numpy
 
+from transform.background_plate import agreed_pixels
 from transform.person_compositor import toned_like, with_people_removed
 
 
@@ -37,6 +38,26 @@ class TestBackgroundPlate(unittest.TestCase):
     def test_toning_without_any_reference_area_leaves_the_plate(self) -> None:
         outside = numpy.zeros((60, 60), dtype=bool)
         self.assertTrue(numpy.array_equal(self._plate, toned_like(self._plate, self._photo, outside)))
+
+
+class TestPlateConsensus(unittest.TestCase):
+
+    def test_an_object_hallucinated_on_one_plate_loses_to_the_others(self) -> None:
+        empty = numpy.full((20, 20, 3), 100, dtype=numpy.uint8)
+        with_cone = empty.copy()
+        with_cone[5:15, 5:15] = 250
+        agreed = agreed_pixels((empty, with_cone, empty.copy()))
+        self.assertEqual(100, int(agreed[10, 10, 0]))
+
+    def test_what_every_plate_agrees_on_survives(self) -> None:
+        plate = numpy.full((20, 20, 3), 100, dtype=numpy.uint8)
+        plate[5:15, 5:15] = 250
+        agreed = agreed_pixels((plate, plate.copy(), plate.copy()))
+        self.assertEqual(250, int(agreed[10, 10, 0]))
+
+    def test_a_single_plate_passes_through(self) -> None:
+        plate = numpy.full((20, 20, 3), 100, dtype=numpy.uint8)
+        self.assertTrue(numpy.array_equal(plate, agreed_pixels((plate,))))
 
 
 if __name__ == "__main__":
