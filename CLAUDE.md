@@ -16,7 +16,53 @@ Plan całości: `/home/dorian/.claude/plans/mutable-strolling-otter.md` (zatwier
 - Materiału źródłowego nie ma lokalnie, wszystko trzeba pozyskać z sieci.
 - Kwestia prawna spisana w `LICENSE`: kod MIT, dane i wagi nie są dystrybuowane, użytek prywatny.
 
-## Stan na 2026-09-07, tu wracamy
+## Stan na 2026-09-08, tu wracamy
+
+LoRA `klombu` przeszła end to end na siedmiu zdjęciach z `data/input`, 34 osoby, wszystkie zamienione
+na Kapitana Bombę z wymuszeniem postaci. Wyniki w `data/output/klombu_probe`: złożone kadry,
+`renders/` z pojedynczymi postaciami na białym tle i `plates/` ze zdjęciami po usunięciu ludzi.
+Malowanie 32 nowych renderów zajęło 16 minut, ok. 30 s na postać przy 40 krokach.
+
+**Tożsamość trzyma i to jest rozstrzygnięte.** Srebrny hełm z wizjerem, brązowa broda, biały mundur
+z czerwonymi naramiennikami i czarne buty są na każdym renderze, także w kadrach wielkości stu pikseli
+w tle. Krok 1400 wybrany przy ocenie próbek broni się na prawdziwych zdjęciach. LoRA na postać
+jest właściwą drogą, nie trzeba do tego wracać.
+
+**Poza działa lepiej, niż mówił poprzedni stan.** Na zdjęciu z auta postać z telefonem w wyciągniętej
+ręce robi selfie, bo tak opisał ją Claude. Tekstowy opis pozy to sygnał słaby, ale nie zerowy,
+więc ControlNet na pozę przestaje być warunkiem koniecznym i staje się ulepszeniem.
+
+**Wąskim gardłem jest teraz kompozycja, nie tożsamość.** Trzy rzeczy psują wynik:
+- Przy pozach siedzących model dorysowuje meble, mimo `props, furniture` w negatywnym promptcie,
+  a `largest_component_only` bierze stolik czy krzesło razem z postacią, bo alfa jest spójna.
+- Płyta tła halucynuje. Na parkingu wstawiła dwa czerwone lejki w miejsce człowieka, w barze
+  zostawiła brązowe rozmyte plamy.
+- Postacie wyglądają jak naklejki. Brak cienia i brak dopasowania tonu do sceny.
+
+**Inferencja na tym podzie wymaga dwóch procesów.** Text encoder Qwen2.5-VL zajmuje 16,9 GB,
+transformer bf16 40,9 GB, a plaster MIG 2g.48gb daje 50,8 GB. `enable_model_cpu_offload` nie zdejmuje
+encodera, zanim accelerate wciąga transformer, a zwolnienie w tym samym procesie też nie działa:
+po `text_encoder = None` i `empty_cache` wolna pamięć spadła z 33,5 do 13,1 GB zamiast wrócić do 50.
+Dlatego etap enkodowania promptów kończy się razem ze swoim procesem i zapisuje embeddingi na dysk,
+a etap malowania startuje na czystym GPU.
+
+**Assert NVML czytaj jako brak pamięci.** `RuntimeError: NVML_SUCCESS == r INTERNAL ASSERT FAILED`
+w `CUDACachingAllocator.cpp` to zamaskowany OOM: PyTorch buduje komunikat o braku pamięci przez NVML,
+a NVML w plastrze MIG odmawia. Nie szukaj w tym błędu sterownika.
+
+**Skrypt sondy jest poza repo**, leży na podzie jako `/root/bombifikator/klombu_probe.py`
+i ginie przy następnym `scripts/sync_pod.sh`. Wymusza jedną postać na wszystkich osobach,
+ma etapy `encode` i `paint`, wczytuje z dysku gotowe płyty i gotowe rendery, więc restart
+po awarii nie powtarza pracy. `transform photo` dalej nie umie przełączać LoRA per osoba,
+`transform.rendering.lora_path` to jedno pole na cały przebieg.
+
+**Naprawione przy okazji:** `scripts/bootstrap_pod.sh` nie stawiał działającego środowiska na tym
+obrazie. Brał torcha 2.4.1+cu124 przez `--system-site-packages`, celował `HF_HOME` w nieistniejący
+`/workspace` i miał wheel Nunchaku przypięty na cp312 przy pythonie 3.11. Teraz instaluje własnego
+torcha 2.8.0+cu128 i składa nazwę wheela z wersji interpretera. Lokalna kopia checkpointu 1000
+była ucięta, 490 MB zamiast 590 MB, i została dociągnięta.
+
+## Stan na 2026-09-07
 
 Tożsamość wchodzi w wagi. Rozstrzygnęła to LoRA jednej postaci: Kapitan Bomba, token `klombu`,
 dwadzieścia ręcznie wybranych kadrów, rank 32, 2000 kroków, zapis co 200.
@@ -338,15 +384,18 @@ Git: repozytorium zainicjowane, ZERO commitów. Nic nie commitowałem, bo użytk
 
 ## Kolejne kroki, w tej kolejności
 
-1. Dokończyć trening v5 i ściągnąć wszystkie dwanaście checkpointów razem z próbkami, zanim pod zniknie.
-2. Ocenić przez `training preview --lora` na całych 32 tokenach, plus kontrola z trzema rzędami podpisu.
-   Kryterium jest jedno: czy sam token przy tym samym ziarnie daje różne postacie. Przy v4 różnica
-   wynosiła 6-8 na 255, więc dopiero wyraźnie wyższa liczba znaczy, że tożsamość weszła w wagi.
-3. Wybrany checkpoint podłożyć w `data/loras/` jako `identity.safetensors`, potem `transform photo`
-   na zdjęciach z `data/input`.
-4. Jeśli tożsamość dalej nie trzyma, następną dźwignią jest osobna LoRA na postać. Angielski opis
-   wyglądu w kodeksie odpada, bo v4 pokazał, że opis w podpisie właśnie jest problemem, nie lekarstwem.
-5. Do poprawy przed ewentualnym v6: na ok. jednej czwartej kart tło nie jest usunięte.
+1. Odciąć dorysowane rekwizyty. `largest_component_only` nie wystarcza, bo stolik styka się z postacią
+   i tworzy jedną składową alfy. Bez tego każda scena przy stole wygląda jak kolaż mebli.
+2. Naprawić płytę tła. Na jednej czwartej kadrów Qwen wstawia obiekty zamiast usuwać ludzi.
+3. Wtopić postać w scenę: cień i dopasowanie tonu, tak jak `toned_like` robi to dla płyty.
+4. Przenieść kurację kart na resztę obsady. `background_remover` przepuszcza kadr, w którym `rembg`
+   wyciął postać razem z tłem, a klastry mieszają różne wyglądy tej samej postaci pod jednym slugiem.
+   Dopiero czyste karty mają sens jako wejście do kolejnych LoRA.
+5. Wytrenować LoRA dla pozostałych postaci tą samą receptą co `klombu`: dwadzieścia ręcznie wybranych
+   kadrów, rank 32, 2000 kroków, zapis co 200, wybór okolic kroku 1400.
+6. Nauczyć `transform photo` przełączać LoRA per osoba. Dziś `transform.rendering.lora_path` to jedno
+   pole, więc zdjęcie z kilkoma różnymi postaciami wymaga grupowania osób po postaci i jednego
+   przebiegu na LoRA.
 
 ## Konwencje w tym repo
 
