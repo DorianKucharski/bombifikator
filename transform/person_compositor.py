@@ -38,7 +38,7 @@ def _placement(box: BoundingBox, width: int, height: int) -> tuple[int, int]:
 
 def paste_character(photo: numpy.ndarray, character: numpy.ndarray,
                     box: BoundingBox) -> tuple[numpy.ndarray, numpy.ndarray]:
-    trimmed = crop_to_alpha(character)
+    trimmed = crop_to_alpha(largest_component_only(character))
     width, height = fitted_into(box, trimmed.shape[1], trimmed.shape[0])
     resized = cv2.resize(trimmed, (width, height), interpolation=cv2.INTER_AREA)
     left, top = _placement(box, width, height)
