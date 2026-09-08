@@ -15,7 +15,6 @@ from sharedkernel.logger import get_logger
 from sharedkernel.utils.paths import ensure_directory
 from transform.background_plate import render_plate
 from transform.character_blending import toned_into_scene, with_contact_shadow
-from transform.character_isolator import isolated_figure
 from transform.character_prompt import build_character_prompt
 from transform.character_renderer import paint_character
 from transform.person_compositor import paste_character, with_people_removed
@@ -133,9 +132,8 @@ def transform_photo(
                 person.box.height,
                 rendering.seed + assignment.person_index,
         )
-        figure = isolated_figure(
-                remover.cut_out(rendered), detector.detect(rendered), rendering.figure_reach_ratio)
-        toned = toned_into_scene(figure, image, person.box, rendering.scene_tone_strength)
+        toned = toned_into_scene(
+                remover.cut_out(rendered), image, person.box, rendering.scene_tone_strength)
         composited, covered = paste_character(composited, toned, person.box)
         composited = with_contact_shadow(composited, covered, rendering.shadow_darkness)
         replaced += 1

@@ -130,7 +130,6 @@ render_pixels = 1024
 erase_dilation_ratio = 0.02
 plate_feather_pixels = 25
 plate_samples = 3
-figure_reach_ratio = 0.02
 scene_tone_strength = 0.35
 shadow_darkness = 0.35
 

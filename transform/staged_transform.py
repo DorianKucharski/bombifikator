@@ -17,7 +17,6 @@ from sharedkernel.logger import get_logger
 from sharedkernel.utils.paths import ensure_directory
 from transform.background_plate import render_plate
 from transform.character_blending import toned_into_scene, with_contact_shadow
-from transform.character_isolator import isolated_figure
 from transform.character_prompt import build_character_prompt
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
 from transform.painting_plan import PaintingTask, read_plan, write_plan
@@ -190,27 +189,25 @@ def paint_stage(output_dir: Path, lora_path: Path, rendering: RenderingConfig) -
     return painted
 
 
-def _composited_photo(detector: PersonDetector, remover: BackgroundRemover, plate: numpy.ndarray,
-                      tasks: tuple[PaintingTask, ...], output_dir: Path,
-                      rendering: RenderingConfig) -> numpy.ndarray:
+def _composited_photo(remover: BackgroundRemover, plate: numpy.ndarray, tasks: tuple[PaintingTask, ...],
+                      output_dir: Path, rendering: RenderingConfig) -> numpy.ndarray:
     composited = plate
     for task in tasks:
         rendered = cv2.imread(str(render_path(output_dir, task)))
         if rendered is None:
             LOGGER.warning("render missing: photo=%s person=%d", task.photo_stem, task.person_index)
             continue
-        figure = isolated_figure(remover.cut_out(rendered), detector.detect(rendered), rendering.figure_reach_ratio)
-        toned = toned_into_scene(figure, composited, task.box, rendering.scene_tone_strength)
+        toned = toned_into_scene(
+                remover.cut_out(rendered), composited, task.box, rendering.scene_tone_strength)
         composited, covered = paste_character(composited, toned, task.box)
         composited = with_contact_shadow(composited, covered, rendering.shadow_darkness)
     return composited
 
 
-def composite_stage(output_dir: Path, segmentation: SegmentationConfig, rendering: RenderingConfig) -> int:
+def composite_stage(output_dir: Path, rendering: RenderingConfig) -> int:
     tasks_by_photo: dict[str, list[PaintingTask]] = {}
     for task in read_plan(output_dir / PLAN_FILE_NAME):
         tasks_by_photo.setdefault(task.photo_stem, []).append(task)
-    detector = PersonDetector(segmentation)
     remover = BackgroundRemover()
     finished = 0
     for photo_stem, tasks in tasks_by_photo.items():
@@ -218,7 +215,7 @@ def composite_stage(output_dir: Path, segmentation: SegmentationConfig, renderin
         if plate is None:
             LOGGER.warning("plate missing: photo=%s", photo_stem)
             continue
-        composited = _composited_photo(detector, remover, plate, tuple(tasks), output_dir, rendering)
+        composited = _composited_photo(remover, plate, tuple(tasks), output_dir, rendering)
         cv2.imwrite(str(output_dir / f"{photo_stem}.png"), composited)
         finished += 1
         LOGGER.info("photo finished: photo=%s people=%d", photo_stem, len(tasks))
