@@ -8,7 +8,8 @@ Plan całości: `/home/dorian/.claude/plans/mutable-strolling-otter.md` (zatwier
 
 ## Ustalenia (nie pytaj o nie ponownie)
 
-- GPU lokalnie 8-16 GB. Trening LoRA idzie do chmury (RunPod A100 80GB, ~$1.5-2/h), inferencja lokalnie na 4-bit Nunchaku.
+- GPU lokalnie 8-16 GB. Trening LoRA idzie do chmury (RunPod A100 80GB, ~$1.5-2/h), inferencja też na podzie,
+  bo malowanie postaci potrzebuje transformera Qwen-Image w bf16.
 - Dobór postaci do osoby jest automatyczny: VLM opisuje osobę, matcher wybiera postać ze słownika.
 - Priorytet: zachowanie kompozycji oryginału, nie globalny restyling na kreskę Walaszka.
 - Dostępne klucze: Anthropic API, Hugging Face. Klucz Anthropic NIE jest jeszcze ustawiony w środowisku.
@@ -16,7 +17,32 @@ Plan całości: `/home/dorian/.claude/plans/mutable-strolling-otter.md` (zatwier
 - Materiału źródłowego nie ma lokalnie, wszystko trzeba pozyskać z sieci.
 - Kwestia prawna spisana w `LICENSE`: kod MIT, dane i wagi nie są dystrybuowane, użytek prywatny.
 
-## Stan na 2026-09-08, tu wracamy
+## Stan na 2026-09-09, tu wracamy
+
+Płytę tła robi LaMa, nie Qwen. `transform/lama_inpainter.py` ładuje torchscriptowego `big-lama.pt`
+(196 MB, pobierany raz do `data/weights`) i wypełnia całą maskę ludzi jednym przejściem,
+a `render_plate` tylko pilnuje budżetu rozdzielczości (`plate_pixels`, domyślnie 2048)
+i skaluje wynik z powrotem. Siedem zdjęć z `data/input` idzie w 40 sekund zamiast 113 minut,
+bo nie ma już okien kontekstu, trzech próbek na osobę ani czterdziestu kroków dyfuzji.
+Wynik jest w `data/output/klombu_lama`, poprzednie przebiegi zostają do porównania
+w `klombu_plate` (Qwen, kontekst 1.0) i `klombu_wide` (Qwen, kontekst 2.0).
+
+**Sylwetki znikły.** Qwen zostawiał w miejscu człowieka płaską plamę w kolorze skóry, bo nie dostawał
+maski i nie wiedział, gdzie ma wypełniać. LaMa dostaje maskę, więc w barze wstawia ścianę i lokal
+w głębi, a w aucie podsufitkę i wnętrze. Duże dziury wychodzą rozmyte, to normalne dla LaMa
+i kompozyt tego nie widzi, bo w te miejsca wchodzi postać.
+
+**Strojenie okna kontekstu było ślepą uliczką.** `plate_context_ratio` 2.0 dołożył trochę struktury
+przy krawędziach, ale sylwetki zostały, a na jednym kadrze doszły nowe pomarańczowe smugi.
+Nie wracaj do sterowania promptem tam, gdzie problem rozwiązuje maska.
+
+**Nunchaku wyleciało z projektu.** Edytor FP4 istniał wyłącznie po to, żeby robić płytę,
+więc razem z `QwenEditor` zniknął wheel w `scripts/bootstrap_pod.sh`, prefetch transformera
+Edit-2509 i pozycja w `requirements.txt`. `transform/qwen_editor.py` nazywa się teraz
+`transform/qwen_painter.py`, bo zostały w nim same malarze i enkoder promptów.
+Pin `diffusers==0.36.0` zostaje, bo pipeline'y Qwen-Image dalej na nim stoją.
+
+## Stan na 2026-09-08
 
 LoRA `klombu` przeszła end to end na siedmiu zdjęciach z `data/input`, 34 osoby, wszystkie zamienione
 na Kapitana Bombę z wymuszeniem postaci. Wyniki w `data/output/klombu_probe`: złożone kadry,
@@ -375,25 +401,22 @@ Git: repozytorium zainicjowane, ZERO commitów. Nic nie commitowałem, bo użytk
   rozmazywało to, co model poprawnie odtworzył, i zostawiało szarą aureolę wokół postaci.
 - Płytę trzeba wtopić i stonować. Twarda krawędź maski zostawiała widoczny obrys człowieka nawet przy
   dobrze odtworzonym tle.
-- Pełny Qwen-Image-Edit-2509 w bf16 to 57,7 GB, czyli więcej niż dysk kontenera (30 GB) i niż wolumen
-  sieciowy RunPoda. Dlatego transformer idzie z Nunchaku FP4 (~12 GB), a z repo bazowego bierzemy tylko
-  text encoder, VAE i scheduler. FP4, nie INT4, bo RTX PRO 6000 to Blackwell sm_120.
-- `diffusers` przypięty na 0.36.0. Nunchaku 1.2.1 woła `QwenEmbedRope.forward(video_fhw, txt_seq_lens, device)`,
-  a 0.40 zmienił tę sygnaturę i pipeline wywala się na `got multiple values for argument 'device'`.
+- Usuwanie ludzi to zadanie dla inpaintingu sterowanego maską, nie dla edycji promptem. Qwen-Image-Edit
+  dostaje tylko zdanie "usuń ludzi" i resyntezuje kadr, więc zostawia rozmytą sylwetkę. LaMa dostaje
+  maskę i wypełnia dokładnie ten obszar.
+- `diffusers` przypięty na 0.36.0, bo na nim stoją pipeline'y Qwen-Image używane do malowania postaci.
 - `BoundingBox` mieszka w `sharedkernel/utils/geometry.py`, bo używają go i `reference_builder`, i `transform`.
 
 ## Kolejne kroki, w tej kolejności
 
 1. Odciąć dorysowane rekwizyty. `largest_component_only` nie wystarcza, bo stolik styka się z postacią
    i tworzy jedną składową alfy. Bez tego każda scena przy stole wygląda jak kolaż mebli.
-2. Naprawić płytę tła. Na jednej czwartej kadrów Qwen wstawia obiekty zamiast usuwać ludzi.
-3. Wtopić postać w scenę: cień i dopasowanie tonu, tak jak `toned_like` robi to dla płyty.
-4. Przenieść kurację kart na resztę obsady. `background_remover` przepuszcza kadr, w którym `rembg`
+2. Przenieść kurację kart na resztę obsady. `background_remover` przepuszcza kadr, w którym `rembg`
    wyciął postać razem z tłem, a klastry mieszają różne wyglądy tej samej postaci pod jednym slugiem.
    Dopiero czyste karty mają sens jako wejście do kolejnych LoRA.
-5. Wytrenować LoRA dla pozostałych postaci tą samą receptą co `klombu`: dwadzieścia ręcznie wybranych
+3. Wytrenować LoRA dla pozostałych postaci tą samą receptą co `klombu`: dwadzieścia ręcznie wybranych
    kadrów, rank 32, 2000 kroków, zapis co 200, wybór okolic kroku 1400.
-6. Nauczyć `transform photo` przełączać LoRA per osoba. Dziś `transform.rendering.lora_path` to jedno
+4. Nauczyć `transform photo` przełączać LoRA per osoba. Dziś `transform.rendering.lora_path` to jedno
    pole, więc zdjęcie z kilkoma różnymi postaciami wymaga grupowania osób po postaci i jednego
    przebiegu na LoRA.
 

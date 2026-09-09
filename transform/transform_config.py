@@ -6,9 +6,6 @@ from pathlib import Path
 from sharedkernel.config_provider import ConfigProvider
 
 _SEGMENTATION_MODEL = "yolo11x-seg.pt"
-_RENDERING_MODEL = "Qwen/Qwen-Image-Edit-2509"
-_QUANTIZED_TRANSFORMER_REPO = "nunchaku-ai/nunchaku-qwen-image-edit-2509"
-_QUANTIZED_TRANSFORMER_FILE = "svdq-fp4_r128-qwen-image-edit-2509.safetensors"
 _BASE_MODEL = "Qwen/Qwen-Image"
 
 
@@ -78,9 +75,6 @@ class MatchingConfig:
 
 @dataclass(frozen=True)
 class RenderingConfig:
-    model_id: str
-    transformer_repo_id: str
-    transformer_file: str
     base_model_id: str
     lora_path: Path
     device: str
@@ -89,19 +83,14 @@ class RenderingConfig:
     seed: int
     render_pixels: int
     erase_dilation_ratio: float
+    plate_pixels: int
     plate_feather_pixels: int
-    plate_samples: int
     scene_tone_strength: float
     shadow_darkness: float
 
     @classmethod
     def from_config_provider(cls, config_provider: ConfigProvider) -> "RenderingConfig":
         return cls(
-                model_id=config_provider.get_str("transform.rendering.model_id", _RENDERING_MODEL),
-                transformer_repo_id=config_provider.get_str(
-                        "transform.rendering.transformer_repo_id", _QUANTIZED_TRANSFORMER_REPO),
-                transformer_file=config_provider.get_str(
-                        "transform.rendering.transformer_file", _QUANTIZED_TRANSFORMER_FILE),
                 base_model_id=config_provider.get_str("transform.rendering.base_model_id", _BASE_MODEL),
                 lora_path=config_provider.get_path("transform.rendering.lora_path", "data/loras/identity.safetensors"),
                 device=config_provider.get_str("transform.rendering.device", "auto"),
@@ -110,8 +99,8 @@ class RenderingConfig:
                 seed=config_provider.get_int("transform.rendering.seed", 42),
                 render_pixels=config_provider.get_int("transform.rendering.render_pixels", 1024),
                 erase_dilation_ratio=config_provider.get_float("transform.rendering.erase_dilation_ratio", 0.02),
+                plate_pixels=config_provider.get_int("transform.rendering.plate_pixels", 2048),
                 plate_feather_pixels=config_provider.get_int("transform.rendering.plate_feather_pixels", 25),
-                plate_samples=config_provider.get_int("transform.rendering.plate_samples", 3),
                 scene_tone_strength=config_provider.get_float("transform.rendering.scene_tone_strength", 0.35),
                 shadow_darkness=config_provider.get_float("transform.rendering.shadow_darkness", 0.35),
         )

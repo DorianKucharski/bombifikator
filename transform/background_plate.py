@@ -5,27 +5,29 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy
 
+from transform.transform_config import RenderingConfig
+
 if TYPE_CHECKING:
-    from transform.qwen_editor import QwenEditor
-
-_PLATE_PROMPT = ("Remove every person from the photograph. Leave the place empty: the same room or street, "
-                 "the same walls, floor, furniture, vehicles and objects, the same camera angle, the same "
-                 "lighting and the same colours. Fill in whatever the people were covering with more of the "
-                 "surface behind them, and add nothing that is not already in the photograph. "
-                 "Change nothing else. Keep it a photograph.")
-_NEGATIVE_PROMPT = ("people, person, face, hands, new objects, added furniture, invented props, clutter, "
-                    "cartoon, drawing, text, watermark")
+    from transform.lama_inpainter import LamaInpainter
 
 
-def agreed_pixels(plates: tuple[numpy.ndarray, ...]) -> numpy.ndarray:
-    return numpy.median(numpy.stack(plates), axis=0).astype(numpy.uint8)
+def _scale_within(image: numpy.ndarray, longest_side: int) -> float:
+    return min(1.0, longest_side / max(image.shape[:2]))
 
 
-def render_plate(editor: "QwenEditor", photo: numpy.ndarray, seed: int, sample_count: int) -> numpy.ndarray:
-    height, width = photo.shape[:2]
-    plates = tuple(
-            cv2.resize(editor.edit((photo,), _PLATE_PROMPT, _NEGATIVE_PROMPT, width, height, seed + sample),
-                       (width, height))
-            for sample in range(max(1, sample_count))
-    )
-    return agreed_pixels(plates)
+def _resized(image: numpy.ndarray, scale: float, interpolation: int) -> numpy.ndarray:
+    if scale == 1.0:
+        return image
+    return cv2.resize(image, None, fx=scale, fy=scale, interpolation=interpolation)
+
+
+def render_plate(inpainter: "LamaInpainter", photo: numpy.ndarray, people: numpy.ndarray,
+                 rendering: RenderingConfig) -> numpy.ndarray:
+    if not people.any():
+        return photo.copy()
+    scale = _scale_within(photo, rendering.plate_pixels)
+    filled = inpainter.inpainted(
+            _resized(photo, scale, cv2.INTER_AREA), _resized(people, scale, cv2.INTER_NEAREST))
+    if scale == 1.0:
+        return filled
+    return cv2.resize(filled, (photo.shape[1], photo.shape[0]), interpolation=cv2.INTER_LANCZOS4)

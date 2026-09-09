@@ -1,14 +1,75 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy
 
-from transform.background_plate import agreed_pixels
+from sharedkernel.config_provider import ConfigProvider
+from transform.background_plate import render_plate
 from transform.person_compositor import toned_like, with_people_removed
+from transform.transform_config import RenderingConfig
+
+_PLATE_CONFIG = """
+[transform.rendering]
+plate_pixels = 100
+"""
+
+
+class _FlatInpainter:
+    def __init__(self, fill: int) -> None:
+        self._fill = fill
+        self.asked_shapes: list[tuple[int, int]] = []
+
+    def inpainted(self, photo: numpy.ndarray, people: numpy.ndarray) -> numpy.ndarray:
+        self.asked_shapes.append(photo.shape[:2])
+        filled = photo.copy()
+        filled[people.astype(bool)] = self._fill
+        return filled
 
 
 class TestBackgroundPlate(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self._directory = tempfile.TemporaryDirectory()
+        config_path = Path(self._directory.name) / "config.toml"
+        config_path.write_text(_PLATE_CONFIG, encoding="utf-8")
+        self._rendering = RenderingConfig.from_config_provider(ConfigProvider.from_file(config_path))
+        self._photo = numpy.full((80, 80, 3), 10, dtype=numpy.uint8)
+        self._people = numpy.zeros((80, 80), dtype=numpy.uint8)
+        self._people[20:60, 20:60] = 1
+
+    def tearDown(self) -> None:
+        self._directory.cleanup()
+
+    def test_the_hole_is_filled_and_the_plate_keeps_the_size_of_the_photograph(self) -> None:
+        plate = render_plate(_FlatInpainter(200), self._photo, self._people, self._rendering)
+        self.assertEqual(self._photo.shape, plate.shape)
+        self.assertGreater(int(plate[40, 40, 0]), 100)
+
+    def test_the_whole_frame_goes_to_the_inpainter_in_one_pass(self) -> None:
+        inpainter = _FlatInpainter(200)
+        render_plate(inpainter, self._photo, self._people, self._rendering)
+        self.assertEqual([(80, 80)], inpainter.asked_shapes)
+
+    def test_a_photograph_over_the_budget_is_inpainted_smaller(self) -> None:
+        inpainter = _FlatInpainter(200)
+        photo = numpy.full((200, 400, 3), 10, dtype=numpy.uint8)
+        people = numpy.zeros((200, 400), dtype=numpy.uint8)
+        people[50:150, 50:150] = 1
+        plate = render_plate(inpainter, photo, people, self._rendering)
+        self.assertEqual([(50, 100)], inpainter.asked_shapes)
+        self.assertEqual(photo.shape, plate.shape)
+
+    def test_a_photograph_without_people_never_reaches_the_inpainter(self) -> None:
+        inpainter = _FlatInpainter(200)
+        plate = render_plate(inpainter, self._photo, numpy.zeros((80, 80), dtype=numpy.uint8), self._rendering)
+        self.assertTrue(numpy.array_equal(self._photo, plate))
+        self.assertEqual([], inpainter.asked_shapes)
+
+
+class TestPlateBlending(unittest.TestCase):
 
     def setUp(self) -> None:
         self._photo = numpy.full((60, 60, 3), 10, dtype=numpy.uint8)
@@ -38,26 +99,6 @@ class TestBackgroundPlate(unittest.TestCase):
     def test_toning_without_any_reference_area_leaves_the_plate(self) -> None:
         outside = numpy.zeros((60, 60), dtype=bool)
         self.assertTrue(numpy.array_equal(self._plate, toned_like(self._plate, self._photo, outside)))
-
-
-class TestPlateConsensus(unittest.TestCase):
-
-    def test_an_object_hallucinated_on_one_plate_loses_to_the_others(self) -> None:
-        empty = numpy.full((20, 20, 3), 100, dtype=numpy.uint8)
-        with_cone = empty.copy()
-        with_cone[5:15, 5:15] = 250
-        agreed = agreed_pixels((empty, with_cone, empty.copy()))
-        self.assertEqual(100, int(agreed[10, 10, 0]))
-
-    def test_what_every_plate_agrees_on_survives(self) -> None:
-        plate = numpy.full((20, 20, 3), 100, dtype=numpy.uint8)
-        plate[5:15, 5:15] = 250
-        agreed = agreed_pixels((plate, plate.copy(), plate.copy()))
-        self.assertEqual(250, int(agreed[10, 10, 0]))
-
-    def test_a_single_plate_passes_through(self) -> None:
-        plate = numpy.full((20, 20, 3), 100, dtype=numpy.uint8)
-        self.assertTrue(numpy.array_equal(plate, agreed_pixels((plate,))))
 
 
 if __name__ == "__main__":

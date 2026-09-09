@@ -54,7 +54,8 @@ class TestTransformConfig(unittest.TestCase):
 
     def test_blending_falls_back_to_defaults(self) -> None:
         rendering = RenderingConfig.from_config_provider(self._provider(_EMPTY_CONFIG))
-        self.assertEqual(3, rendering.plate_samples)
+        self.assertEqual(2048, rendering.plate_pixels)
+        self.assertEqual(25, rendering.plate_feather_pixels)
         self.assertEqual(0.35, rendering.scene_tone_strength)
         self.assertEqual(0.35, rendering.shadow_darkness)
 

@@ -21,24 +21,16 @@ fi
     ultralytics opencv-python-headless rembg "onnxruntime-gpu==1.22.0" \
     scikit-learn timm tomli-w typer anthropic
 
-INTERPRETER_TAG=$("${VENV}/bin/python" -c 'import sys; print(f"cp{sys.version_info.major}{sys.version_info.minor}")')
-
-if ! "${VENV}/bin/python" -c "import nunchaku" 2>/dev/null; then
-    "${VENV}/bin/pip" install --quiet \
-        "https://github.com/nunchaku-tech/nunchaku/releases/download/v1.2.1/nunchaku-1.2.1+cu12.8torch2.8-${INTERPRETER_TAG}-${INTERPRETER_TAG}-linux_x86_64.whl"
-fi
-
 "${VENV}/bin/python" - <<'PY'
-from huggingface_hub import hf_hub_download, snapshot_download
+from huggingface_hub import snapshot_download
 
-print("base:", snapshot_download("Qwen/Qwen-Image-Edit-2509", ignore_patterns=["transformer/*"]))
-print("transformer:", hf_hub_download("nunchaku-ai/nunchaku-qwen-image-edit-2509",
-                                      "svdq-fp4_r128-qwen-image-edit-2509.safetensors"))
 print("base:", snapshot_download("Qwen/Qwen-Image"))
 PY
 
 "${VENV}/bin/python" -c "from ultralytics import YOLO; YOLO('yolo11x-seg.pt')"
 "${VENV}/bin/python" -c "import rembg; rembg.new_session()"
+(cd "${POD_ROOT}" && "${VENV}/bin/python" -c "from pathlib import Path; \
+    from transform.lama_inpainter import LamaInpainter; LamaInpainter(Path('data/weights'), 'cpu')")
 
-"${VENV}/bin/python" -c "import torch, diffusers, nunchaku; \
+"${VENV}/bin/python" -c "import torch, diffusers; \
     print('ready', torch.__version__, torch.cuda.is_available(), diffusers.__version__)"

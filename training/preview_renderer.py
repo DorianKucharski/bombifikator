@@ -12,7 +12,7 @@ from sharedkernel.logger import get_logger
 from sharedkernel.utils.paths import ensure_directory
 from training.token_preview import build_preview_prompt, preview_path_of, slugs_without_character
 from training.training_config import PreviewConfig
-from transform.qwen_editor import QwenCharacterPainter
+from transform.qwen_painter import QwenCharacterPainter
 from transform.token_map import read_token_map
 
 LOGGER = get_logger("training.preview_renderer")
