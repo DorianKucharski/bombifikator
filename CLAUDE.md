@@ -36,6 +36,19 @@ i kompozyt tego nie widzi, bo w te miejsca wchodzi postać.
 przy krawędziach, ale sylwetki zostały, a na jednym kadrze doszły nowe pomarańczowe smugi.
 Nie wracaj do sterowania promptem tam, gdzie problem rozwiązuje maska.
 
+**Rekwizyty zostają nierozwiązane i to jest trzecie podejście.** Ani prompt, ani wycinanie nie działa:
+- Mocniejszy negatyw z wyliczonymi meblami (`table, desk, tablecloth, chair, stool, bench, sofa, counter`)
+  nie usuwa stolika, tylko przemalowuje go na inny kolor, a na jednym kadrze dokłada ramę obrazu.
+  Sam pozytyw też nie pomaga: fraza `the whole character alone in an empty frame` dorysowała
+  dosłownie ramy obrazów. Przebiegi leżą w `data/output/klombu_props` i `data/output/klombu_neg`.
+- Zmiana modelu w `rembg` nic nie daje. `u2net`, `isnet-anime` i `isnet-general-use` trzymają stolik
+  jako pierwszy plan, bo dla nich to po prostu obiekt na białym tle.
+- SAM (`facebook/sam-vit-base`) z punktami wyprowadzonymi z alfy albo nie wykrywa mebla,
+  albo zjada postać. Na 34 renderach heurystyka rozszerzenia dolnych wierszy zgłosiła 8 kadrów,
+  z czego 5 trzeba było cofnąć, a przy jednym z pozostałych zostały strzępy tułowia.
+Wniosek: prompt i segmentacja są wyczerpane, mebel bierze się z pozy siedzącej w priorze modelu.
+Następna próba powinna atakować generację, nie postprodukcję.
+
 **Nunchaku wyleciało z projektu.** Edytor FP4 istniał wyłącznie po to, żeby robić płytę,
 więc razem z `QwenEditor` zniknął wheel w `scripts/bootstrap_pod.sh`, prefetch transformera
 Edit-2509 i pozycja w `requirements.txt`. `transform/qwen_editor.py` nazywa się teraz
