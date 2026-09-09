@@ -314,6 +314,18 @@ def training_single_dataset(
                 report.tokens_path)
 
 
+@training_app.command("sheet")
+def training_sheet(
+        dataset_dir: Path = typer.Option(..., "--dataset"),
+        sheet_path: Path = typer.Option(..., "--out"),
+        tile_pixels: int = typer.Option(256, "--tile"),
+) -> None:
+    from training.curation_sheet import write_curation_sheet
+
+    LOGGER.info("sheet finished: images=%d out=%s", write_curation_sheet(dataset_dir, sheet_path, tile_pixels),
+                sheet_path)
+
+
 @training_app.command("preview")
 def training_preview(
         lora: Path = typer.Option(..., "--lora"),
