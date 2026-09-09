@@ -19,13 +19,14 @@ from transform.background_plate import render_plate
 from transform.character_blending import toned_into_scene, with_contact_shadow
 from transform.character_prompt import build_character_prompt
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
+from transform.lama_inpainter import LamaInpainter
 from transform.painting_plan import PaintingTask, read_plan, write_plan
 from transform.person_compositor import paste_character, with_people_removed
 from transform.person_describer import build_system_prompt, describe_person
 from transform.person_detector import PersonDetector
-from transform.person_eraser import dilated
+from transform.person_eraser import people_mask
 from transform.person_models import PersonInstance
-from transform.qwen_editor import EncodedPrompt, QwenEditor, QwenEmbeddedPainter, QwenPromptEncoder
+from transform.qwen_painter import EncodedPrompt, QwenEmbeddedPainter, QwenPromptEncoder
 from transform.transform_config import (DescriptionConfig, MatchingConfig, RenderingConfig, SegmentationConfig,
                                         TransformPaths)
 
@@ -84,38 +85,35 @@ def _planned_photo(detector: PersonDetector, client: StructuredExtractionClient,
         if descriptions else None
 
 
-def _people_mask(plan: _PhotoPlan, dilation_ratio: float) -> numpy.ndarray:
-    mask = numpy.zeros(plan.image.shape[:2], dtype=numpy.uint8)
-    for person in plan.people:
-        if person.person_index in plan.descriptions:
-            mask |= dilated(person.mask, dilation_ratio)
-    return mask
+def _described_people(plan: _PhotoPlan) -> tuple[PersonInstance, ...]:
+    return tuple(person for person in plan.people if person.person_index in plan.descriptions)
 
 
-def _erase_people(plans: tuple[_PhotoPlan, ...], rendering: RenderingConfig, output_dir: Path) -> None:
-    editor = None
+def _erase_people(plans: tuple[_PhotoPlan, ...], weights_dir: Path, rendering: RenderingConfig,
+                  output_dir: Path) -> None:
+    inpainter = None
     for plan in plans:
         already_erased = cv2.imread(str(plate_path(output_dir, plan.image_path.stem)))
         if already_erased is not None and already_erased.shape == plan.image.shape:
             LOGGER.info("plate reused: path=%s", plan.image_path.name)
             continue
-        if editor is None:
-            editor = QwenEditor(rendering)
+        if inpainter is None:
+            inpainter = LamaInpainter(weights_dir, rendering.device)
+        mask = people_mask(plan.image.shape[:2], _described_people(plan), rendering.erase_dilation_ratio)
         erased = with_people_removed(
                 plan.image,
-                render_plate(editor, plan.image, rendering.seed, rendering.plate_samples),
-                _people_mask(plan, rendering.erase_dilation_ratio),
+                render_plate(inpainter, plan.image, mask, rendering),
+                mask,
                 rendering.plate_feather_pixels,
         )
         cv2.imwrite(str(plate_path(output_dir, plan.image_path.stem)), erased)
         LOGGER.info("people erased: path=%s", plan.image_path.name)
-    del editor
+    del inpainter
     _released()
 
 
 def _farthest_first(plan: _PhotoPlan) -> tuple[PersonInstance, ...]:
-    described = tuple(person for person in plan.people if person.person_index in plan.descriptions)
-    return tuple(sorted(described, key=lambda person: person.pixel_area))
+    return tuple(sorted(_described_people(plan), key=lambda person: person.pixel_area))
 
 
 def _painting_tasks(plans: tuple[_PhotoPlan, ...], token: str) -> tuple[PaintingTask, ...]:
@@ -154,7 +152,7 @@ def encode_stage(input_dir: Path, output_dir: Path, token: str, paths: Transform
     _released()
     LOGGER.info("planning finished: photos=%d", len(plans))
 
-    _erase_people(plans, rendering, output_dir)
+    _erase_people(plans, paths.weights_dir, rendering, output_dir)
     tasks = _painting_tasks(plans, token)
     encoder = QwenPromptEncoder(rendering)
     LOGGER.info("prompt encoder on gpu: free_gb=%.1f", _free_gigabytes())

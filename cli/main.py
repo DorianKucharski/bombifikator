@@ -320,7 +320,7 @@ def training_preview(
         config_path: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
 ) -> None:
     from training.preview_renderer import write_token_previews
-    from transform.qwen_editor import QwenCharacterPainter
+    from transform.qwen_painter import QwenCharacterPainter
 
     config_provider = _config_provider(config_path)
     painter = QwenCharacterPainter(RenderingConfig.from_config_provider(config_provider), lora)

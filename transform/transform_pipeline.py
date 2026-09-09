@@ -17,12 +17,13 @@ from transform.background_plate import render_plate
 from transform.character_blending import toned_into_scene, with_contact_shadow
 from transform.character_prompt import build_character_prompt
 from transform.character_renderer import paint_character
+from transform.lama_inpainter import LamaInpainter
 from transform.person_compositor import paste_character, with_people_removed
 from transform.person_describer import build_system_prompt, describe_person
 from transform.person_detector import PersonDetector
-from transform.person_eraser import dilated
+from transform.person_eraser import people_mask
 from transform.person_models import CharacterAssignment, PersonInstance
-from transform.qwen_editor import QwenCharacterPainter, QwenEditor
+from transform.qwen_painter import QwenCharacterPainter
 from transform.token_map import read_token_map
 from transform.transform_config import (DescriptionConfig, MatchingConfig, RenderingConfig,
                                         SegmentationConfig, TransformPaths)
@@ -104,18 +105,16 @@ def transform_photo(
     assignments = _assign_characters(characters_by_slug, described)
     people_by_index = {person.person_index: person for person in people}
 
-    editor = QwenEditor(rendering)
     painter = QwenCharacterPainter(rendering, rendering.lora_path)
     tokens = read_token_map(paths.tokens_path)
     remover = BackgroundRemover()
     replaceable = tuple(people_by_index[assignment.person_index] for assignment in assignments)
-    people_mask = numpy.zeros(image.shape[:2], dtype=numpy.uint8)
-    for person in replaceable:
-        people_mask |= dilated(person.mask, rendering.erase_dilation_ratio)
+    people_to_erase = people_mask(image.shape[:2], replaceable, rendering.erase_dilation_ratio)
+    inpainter = LamaInpainter(paths.weights_dir, rendering.device)
     composited = with_people_removed(
             image,
-            render_plate(editor, image, rendering.seed, rendering.plate_samples),
-            people_mask,
+            render_plate(inpainter, image, people_to_erase, rendering),
+            people_to_erase,
             rendering.plate_feather_pixels,
     )
     replaced = 0

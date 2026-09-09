@@ -117,9 +117,6 @@ effort = "medium"
 allow_thin_coverage = true
 
 [transform.rendering]
-model_id = "Qwen/Qwen-Image-Edit-2509"
-transformer_repo_id = "nunchaku-ai/nunchaku-qwen-image-edit-2509"
-transformer_file = "svdq-fp4_r128-qwen-image-edit-2509.safetensors"
 base_model_id = "Qwen/Qwen-Image"
 lora_path = "data/loras/klombu_v1/bombifikator_klombu_lora_v1_000001400.safetensors"
 device = "auto"
@@ -128,8 +125,8 @@ true_cfg_scale = 4.0
 seed = 42
 render_pixels = 1024
 erase_dilation_ratio = 0.02
+plate_pixels = 2048
 plate_feather_pixels = 25
-plate_samples = 3
 scene_tone_strength = 0.35
 shadow_darkness = 0.35
 
