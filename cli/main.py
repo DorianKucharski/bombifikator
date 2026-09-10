@@ -197,6 +197,7 @@ def references_label(
 
 @references_app.command("build")
 def references_build(
+        slug: str = typer.Option(None, "--slug", help="Tylko ta postac, domyslnie cala obsada"),
         config_path: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
 ) -> None:
     from reference_builder.reference_pipeline import build_references
@@ -206,6 +207,7 @@ def references_build(
             ReferencePaths.from_config_provider(config_provider),
             CodexConfig.from_config_provider(config_provider).characters_dir,
             SelectionConfig.from_config_provider(config_provider),
+            slug,
     )
     LOGGER.info("build finished: characters=%d references=%d full=%d thin=%d below_threshold=%d ignored_labels=%d",
                 report.characters_covered, report.references_written, report.full_coverage,

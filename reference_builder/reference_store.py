@@ -42,6 +42,8 @@ class ReferenceStore:
 
     def save_references(self, card: ReferenceCard, images: tuple[numpy.ndarray, ...]) -> tuple[str, ...]:
         character_dir = ensure_directory(self.character_dir(card.slug))
+        for stale_reference in character_dir.glob("*.png"):
+            stale_reference.unlink()
         file_names = []
         for position, image in enumerate(images):
             file_name = _REFERENCE_FILE_TEMPLATE % position
