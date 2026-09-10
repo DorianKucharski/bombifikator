@@ -1,7 +1,7 @@
 ---
 job: extension
 config:
-  name: "bombifikator_klombu_lora_v1"
+  name: "RUN_NAME_PLACEHOLDER"
   process:
     - type: 'sd_trainer'
       training_folder: "/root/training/output"
@@ -15,7 +15,7 @@ config:
         save_every: 200
         max_step_saves_to_keep: 10
       datasets:
-        - folder_path: "/root/training/single_klombu"
+        - folder_path: "DATASET_PLACEHOLDER"
           caption_ext: "txt"
           caption_dropout_rate: 0.0
           shuffle_tokens: false
@@ -48,10 +48,10 @@ config:
         width: 1024
         height: 1024
         prompts:
-          - "klombu, flat cel shaded cartoon character with heavy black outlines on a plain white background"
-          - "klombu portrait close up, flat cel shaded cartoon character with heavy black outlines on a plain white background"
-          - "klombu standing in a desert holding a rifle, flat cel shaded cartoon with heavy black outlines"
-          - "klombu sitting on a red couch, flat cel shaded cartoon with heavy black outlines"
+          - "TOKEN_PLACEHOLDER, flat cel shaded cartoon character with heavy black outlines on a plain white background"
+          - "TOKEN_PLACEHOLDER portrait close up, flat cel shaded cartoon character with heavy black outlines on a plain white background"
+          - "TOKEN_PLACEHOLDER standing in a desert holding a rifle, flat cel shaded cartoon with heavy black outlines"
+          - "TOKEN_PLACEHOLDER sitting on a red couch, flat cel shaded cartoon with heavy black outlines"
         neg: "photograph, photorealistic skin, blurry, scenery"
         seed: 42
         walk_seed: false
