@@ -4,7 +4,7 @@ Pipeline zamieniający ludzi na zdjęciach na postacie z uniwersum Kapitana Bomb
 Wejście: prawdziwe zdjęcie. Wyjście: to samo zdjęcie z każdą osobą podmienioną na postać z serialu,
 przy zachowaniu kompozycji (tło, poza, oświetlenie, liczba osób).
 
-Plan całości: `/home/dorian/.claude/plans/mutable-strolling-otter.md` (zatwierdzony 2026-08-16).
+Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem realizacji).
 
 ## Ustalenia (nie pytaj o nie ponownie)
 
