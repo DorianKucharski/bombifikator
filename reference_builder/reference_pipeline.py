@@ -97,11 +97,16 @@ def _characters_by_slug(characters_dir: Path) -> dict[str, Character]:
     return {character.slug: character for character in CharacterStore(characters_dir).load_all()}
 
 
-def build_references(paths: ReferencePaths, characters_dir: Path, config: SelectionConfig) -> ReferenceReport:
+def build_references(paths: ReferencePaths, characters_dir: Path, config: SelectionConfig,
+                     only_slug: str | None = None) -> ReferenceReport:
     cards, labels_ignored = _cards_by_slug(
             read_clusters(paths.clusters_path), read_labels(paths.labels_path), config.min_label_confidence)
     if not cards:
         raise ValueError(f"no accepted cluster labels in {paths.labels_path}: run 'references label' first")
+    if only_slug is not None:
+        if only_slug not in cards:
+            raise ValueError(f"no accepted cluster carries slug {only_slug} in {paths.labels_path}")
+        cards = {only_slug: cards[only_slug]}
 
     crop_ids, embeddings = load_embeddings(paths.embeddings_path)
     crop_id_rows = {crop_id: row for row, crop_id in enumerate(crop_ids)}

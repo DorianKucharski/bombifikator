@@ -4,6 +4,7 @@ import cv2
 import numpy
 import rembg
 
+from reference_builder.onnx_cudnn import preloaded_cudnn
 from sharedkernel.logger import get_logger
 
 LOGGER = get_logger("reference_builder.background_remover")
@@ -11,6 +12,7 @@ LOGGER = get_logger("reference_builder.background_remover")
 
 class BackgroundRemover:
     def __init__(self) -> None:
+        preloaded_cudnn()
         self._session = rembg.new_session()
         LOGGER.info("background remover ready")
 
