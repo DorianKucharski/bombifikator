@@ -17,7 +17,42 @@ Plan całości: `/home/dorian/.claude/plans/mutable-strolling-otter.md` (zatwier
 - Materiału źródłowego nie ma lokalnie, wszystko trzeba pozyskać z sieci.
 - Kwestia prawna spisana w `LICENSE`: kod MIT, dane i wagi nie są dystrybuowane, użytek prywatny.
 
-## Stan na 2026-09-09, tu wracamy
+## Stan na 2026-09-10, tu wracamy
+
+Druga postać ma LoRA. Torpeda, token `tuvvel`, dwadzieścia ręcznie wybranych kadrów, rank 32,
+2000 kroków. Najlepszy jest **krok 1400**, `data/loras/tuvvel_v1/bombifikator_tuvvel_lora_v1_000001400.safetensors`,
+ta sama okolica co przy `klombu`. Od 1600 w górę portret zamienia się w sam hełm z nosem.
+Próbki ze wszystkich jedenastu zapisów leżą w `data/training/samples_tuvvel_v1`.
+
+**Torpeda to żółty kombinezon i łososiowe włosy, tak zdecydował Dorian.** Wersja w mundurze
+Gwiezdnej Floty pod srebrnym hełmem to ten sam typ twarzy, ale nie ten wygląd, więc 23 z 26 klastrów
+tej postaci wróciły do `UNKNOWN` w `data/references/labels.toml` z adnotacją o powodzie.
+Kopia poprzedniego pliku to `data/references/labels_before_torpeda_fix.toml`, klastry z żółtym strojem
+to 419, 457 i 459. Zostało 41 kart, po kuracji 20.
+
+**Kuracja ma teraz narzędzie.** `training sheet --dataset <katalog> --out <plik>` rysuje ponumerowany
+arkusz całego zbioru, jeden kafelek na kadr z nazwą pliku pod spodem. Arkusze obsady MAIN leżą
+w `data/training/curation/`. Zasady wyboru: jeden wygląd, tło faktycznie wycięte, żadnych napisów
+w kadrze, czytelna sylwetka, bez duplikatów, cel dwadzieścia sztuk.
+
+**Trzy postacie MAIN odpadają bez przeetykietowania.** `michal-glus` trzyma cztery różne stwory,
+`janusz-sram` to 28 duplikatów tego samego kadru na nieusuniętej kanapie, `sebek-bak` ma 22 prawie
+identyczne klatki jednego żołnierza. Do treningu nadają się `admiral-maurycjusz-borubar`,
+`faraon-onanhutep` i `sultan-kosmitow`, każdy po kuracji arkusza.
+
+**Trzy rzeczy naprawione po drodze.** `rembg` chodził po procesorze, 21 sekund na kadr, bo onnxruntime
+nie widzi cudnn, którego dostarcza torch; `reference_builder/onnx_cudnn.py` ładuje `libcudnn.so.9`
+przed sesją i przebudowa kart jednej postaci trwa 30 sekund zamiast 20 minut. `ReferenceStore`
+zostawiał stare pliki, gdy nowy zbiór był krótszy, więc katalog postaci mieszał dwa przebiegi.
+`references build --slug` liczy jedną postać zamiast całej obsady.
+
+**Uruchamianie treningu jest szablonem.** `training/configs/single_character_lora.yaml` ma
+`RUN_NAME_PLACEHOLDER`, `TOKEN_PLACEHOLDER` i `DATASET_PLACEHOLDER`, a `scripts/start_training.sh`
+podstawia je z `RUN_NAME`, `TOKEN` i `DATASET`. Torpeda poszła tak:
+`RUN_NAME=bombifikator_tuvvel_lora_v1 CONFIG=training/configs/single_character_lora.yaml TOKEN=tuvvel DATASET=/root/training/single_torpeda scripts/start_training.sh`.
+Z cache poda zniknęły modele Edit-2509 i Nunchaku, bo po zmianie na LaMa nikt ich nie używa.
+
+## Stan na 2026-09-09
 
 Płytę tła robi LaMa, nie Qwen. `transform/lama_inpainter.py` ładuje torchscriptowego `big-lama.pt`
 (196 MB, pobierany raz do `data/weights`) i wypełnia całą maskę ludzi jednym przejściem,
@@ -422,16 +457,17 @@ Git: repozytorium zainicjowane, ZERO commitów. Nic nie commitowałem, bo użytk
 
 ## Kolejne kroki, w tej kolejności
 
-1. Odciąć dorysowane rekwizyty. `largest_component_only` nie wystarcza, bo stolik styka się z postacią
-   i tworzy jedną składową alfy. Bez tego każda scena przy stole wygląda jak kolaż mebli.
-2. Przenieść kurację kart na resztę obsady. `background_remover` przepuszcza kadr, w którym `rembg`
+1. Nauczyć `transform photo` przełączać LoRA per osoba. Są już dwie postacie, `klombu` i `tuvvel`,
+   a `transform.rendering.lora_path` to jedno pole na cały przebieg, więc zdjęcie wymaga grupowania
+   osób po postaci i jednego przebiegu malowania na LoRA.
+2. Odciąć dorysowane rekwizyty. `largest_component_only` nie wystarcza, bo stolik styka się z postacią
+   i tworzy jedną składową alfy. Trzy drogi zamknięte, opis w stanie z 9 września.
+3. Przenieść kurację kart na resztę obsady. `background_remover` przepuszcza kadr, w którym `rembg`
    wyciął postać razem z tłem, a klastry mieszają różne wyglądy tej samej postaci pod jednym slugiem.
    Dopiero czyste karty mają sens jako wejście do kolejnych LoRA.
-3. Wytrenować LoRA dla pozostałych postaci tą samą receptą co `klombu`: dwadzieścia ręcznie wybranych
-   kadrów, rank 32, 2000 kroków, zapis co 200, wybór okolic kroku 1400.
-4. Nauczyć `transform photo` przełączać LoRA per osoba. Dziś `transform.rendering.lora_path` to jedno
-   pole, więc zdjęcie z kilkoma różnymi postaciami wymaga grupowania osób po postaci i jednego
-   przebiegu na LoRA.
+4. Wytrenować LoRA dla pozostałych postaci tą samą receptą: dwadzieścia ręcznie wybranych kadrów,
+   rank 32, 2000 kroków, zapis co 200, wybór okolic kroku 1400.
+5. Przeetykietować klastry postaci, których karty nie przedstawiają tej postaci.
 
 ## Konwencje w tym repo
 
