@@ -46,6 +46,12 @@ przed sesją i przebudowa kart jednej postaci trwa 30 sekund zamiast 20 minut. `
 zostawiał stare pliki, gdy nowy zbiór był krótszy, więc katalog postaci mieszał dwa przebiegi.
 `references build --slug` liczy jedną postać zamiast całej obsady.
 
+**Co jest na dysku lokalnie, a co tylko na podzie.** Lokalnie leżą checkpointy Torpedy
+(`data/loras/tuvvel_v1`), próbki, przebudowane karty `data/references/cards/chorazy-torpeda`,
+poprawiony `labels.toml` i wszystkie przebiegi z `data/output`. Na podzie zostaje cache modeli,
+kadry `data/references/crops` (5,2 GB) i katalog `/root/training`. Pod dalej stoi i kosztuje,
+po ściągnięciu wyników można go zgasić.
+
 **Uruchamianie treningu jest szablonem.** `training/configs/single_character_lora.yaml` ma
 `RUN_NAME_PLACEHOLDER`, `TOKEN_PLACEHOLDER` i `DATASET_PLACEHOLDER`, a `scripts/start_training.sh`
 podstawia je z `RUN_NAME`, `TOKEN` i `DATASET`. Torpeda poszła tak:
