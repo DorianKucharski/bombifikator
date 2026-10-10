@@ -17,14 +17,15 @@ from sharedkernel.logger import get_logger
 from sharedkernel.utils.paths import ensure_directory
 from transform.background_plate import render_plate
 from transform.character_blending import toned_into_scene, with_contact_shadow
-from transform.character_prompt import build_character_prompt, build_scene_prompt
+from transform.character_prompt import build_character_prompt, build_scene_prompt, shows_whole_figure
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
 from transform.lama_inpainter import LamaInpainter
 from transform.painting_plan import PaintingTask, read_plan, write_plan
-from transform.person_compositor import paste_character, with_people_removed
+from transform.person_compositor import (PlacedCharacter, pasted, placed_on_canvas, with_people_removed,
+                                          within_silhouette)
 from transform.person_describer import build_system_prompt, describe_person
 from transform.person_detector import PersonDetector
-from transform.person_eraser import people_mask
+from transform.person_eraser import dilated, people_mask
 from transform.person_models import PersonInstance
 from transform.qwen_painter import EncodedPrompt, QwenEmbeddedPainter, QwenPromptEncoder, QwenScenePainter
 from transform.scene_inpainting import grown_around, inpaint_window, pasted_back, window_image, window_mask
@@ -139,7 +140,7 @@ def _farthest_first(plan: _PhotoPlan) -> tuple[PersonInstance, ...]:
 
 
 def _painting_task(plan: _PhotoPlan, person: PersonInstance, characters: dict[str, Character],
-                   loras: CharacterLoraConfig) -> PaintingTask | None:
+                   loras: CharacterLoraConfig, rendering: RenderingConfig) -> PaintingTask | None:
     description = plan.descriptions[person.person_index]
     slug = best_choice(plan.choices[person.person_index], characters, description)
     if slug is None:
@@ -148,19 +149,21 @@ def _painting_task(plan: _PhotoPlan, person: PersonInstance, characters: dict[st
         return None
     LOGGER.info("character assigned: photo=%s person=%d slug=%s", plan.image_path.name, person.person_index, slug)
     subject = loras.by_slug()[slug].subject
+    whole_figure = shows_whole_figure(person.box, plan.image.shape[0], rendering.whole_figure_min_aspect)
     return PaintingTask(
             photo_stem=plan.image_path.stem,
             person_index=person.person_index,
             slug=slug,
             box=person.box,
-            prompt=build_character_prompt(description, subject),
+            prompt=build_character_prompt(description, subject, whole_figure),
             scene_prompt=build_scene_prompt(description, subject),
     )
 
 
-def _painting_tasks(plans: tuple[_PhotoPlan, ...], characters: dict[str, Character],
-                    loras: CharacterLoraConfig) -> tuple[PaintingTask, ...]:
-    tasks = (_painting_task(plan, person, characters, loras) for plan in plans for person in _farthest_first(plan))
+def _painting_tasks(plans: tuple[_PhotoPlan, ...], characters: dict[str, Character], loras: CharacterLoraConfig,
+                    rendering: RenderingConfig) -> tuple[PaintingTask, ...]:
+    tasks = (_painting_task(plan, person, characters, loras, rendering)
+             for plan in plans for person in _farthest_first(plan))
     return tuple(task for task in tasks if task is not None)
 
 
@@ -205,7 +208,7 @@ def encode_stage(input_dir: Path, output_dir: Path, paths: TransformPaths, segme
 
     _erase_people(plans, paths.weights_dir, rendering, output_dir)
     _write_masks(plans, output_dir)
-    tasks = _painting_tasks(plans, {character.slug: character for character in characters}, loras)
+    tasks = _painting_tasks(plans, {character.slug: character for character in characters}, loras, rendering)
     encoder = QwenPromptEncoder(rendering)
     LOGGER.info("prompt encoder on gpu: free_gb=%.1f", _free_gigabytes())
     encoded = {prompt: encoder.encode(prompt)
@@ -233,8 +236,9 @@ def paint_stage(output_dir: Path, loras: CharacterLoraConfig, rendering: Renderi
         painter.use(task.slug)
         LOGGER.info("painting: photo=%s person=%d slug=%s box=%dx%d free_gb=%.1f", task.photo_stem,
                     task.person_index, task.slug, task.box.width, task.box.height, _free_gigabytes())
-        rendered = painter.paint(encoded[task.prompt], encoded[CHARACTER_NEGATIVE_PROMPT],
-                                 task.box.width, task.box.height, rendering.seed + task.person_index)
+        rendered = painter.paint(encoded[task.prompt], encoded[CHARACTER_NEGATIVE_PROMPT], task.box.width,
+                                 int(round(task.box.height * (1.0 + rendering.render_headroom_ratio))),
+                                 rendering.seed + task.person_index)
         cv2.imwrite(str(render_path(output_dir, task)), rendered)
         painted += 1
         torch.cuda.empty_cache()
@@ -242,33 +246,77 @@ def paint_stage(output_dir: Path, loras: CharacterLoraConfig, rendering: Renderi
     return painted
 
 
-def _composited_photo(remover: BackgroundRemover, plate: numpy.ndarray, tasks: tuple[PaintingTask, ...],
-                      output_dir: Path, rendering: RenderingConfig) -> numpy.ndarray:
-    composited = plate
+def _silhouette(output_dir: Path, task: PaintingTask, shape: tuple[int, int]) -> numpy.ndarray:
+    mask = cv2.imread(str(mask_path(output_dir, task.photo_stem, task.person_index)), cv2.IMREAD_GRAYSCALE)
+    if mask is None or mask.shape != shape:
+        LOGGER.warning("mask missing, using the box: photo=%s person=%d", task.photo_stem, task.person_index)
+        boxed = numpy.zeros(shape, dtype=bool)
+        boxed[task.box.top:task.box.bottom, task.box.left:task.box.right] = True
+        return boxed
+    return mask > 0
+
+
+def _placed_characters(remover: BackgroundRemover, plate: numpy.ndarray, tasks: tuple[PaintingTask, ...],
+                       output_dir: Path, rendering: RenderingConfig) -> list[tuple[PaintingTask, PlacedCharacter]]:
+    placed = []
     for task in tasks:
         rendered = cv2.imread(str(render_path(output_dir, task)))
         if rendered is None:
             LOGGER.warning("render missing: photo=%s person=%d", task.photo_stem, task.person_index)
             continue
-        toned = toned_into_scene(
-                remover.cut_out(rendered), composited, task.box, rendering.scene_tone_strength)
-        composited, covered = paste_character(composited, toned, task.box)
-        composited = with_contact_shadow(composited, covered, rendering.shadow_darkness)
-    return composited
+        toned = toned_into_scene(remover.cut_out(rendered), plate, task.box, rendering.scene_tone_strength)
+        placed.append((task, within_silhouette(
+                placed_on_canvas(toned, task.box, plate.shape[:2]), _silhouette(output_dir, task, plate.shape[:2]),
+                task.box, rendering.silhouette_margin_ratio, rendering.free_top_ratio)))
+    return placed
 
 
-def composite_stage(output_dir: Path, rendering: RenderingConfig) -> int:
+def _visible_enough(placed: list[tuple[PaintingTask, PlacedCharacter]], shape: tuple[int, int],
+                    min_fraction: float) -> list[tuple[PaintingTask, PlacedCharacter]]:
+    occluders = numpy.zeros(shape, dtype=bool)
+    kept = []
+    for task, character in reversed(placed):
+        fraction = character.visible_fraction(occluders)
+        if fraction >= min_fraction:
+            kept.append((task, character))
+            occluders |= character.covered
+        else:
+            LOGGER.info("character dropped as a fragment: photo=%s person=%d visible=%.2f", task.photo_stem,
+                        task.person_index, fraction)
+    return list(reversed(kept))
+
+
+def _composited_photo(remover: BackgroundRemover, inpainter: LamaInpainter, plate: numpy.ndarray,
+                      tasks: tuple[PaintingTask, ...], output_dir: Path, rendering: RenderingConfig) -> numpy.ndarray:
+    erased = numpy.zeros(plate.shape[:2], dtype=bool)
+    for task in tasks:
+        erased |= dilated(_silhouette(output_dir, task, plate.shape[:2]), rendering.erase_dilation_ratio) > 0
+    composited = plate
+    covered_by_characters = numpy.zeros(plate.shape[:2], dtype=bool)
+    for _, character in _visible_enough(_placed_characters(remover, plate, tasks, output_dir, rendering),
+                                        plate.shape[:2], rendering.min_visible_fraction):
+        composited = with_contact_shadow(pasted(composited, character), character.covered, rendering.shadow_darkness)
+        covered_by_characters |= character.covered
+    residual = (erased & ~covered_by_characters).astype(numpy.uint8)
+    LOGGER.info("residual refilled: photo=%s erased_px=%d residual_px=%d", tasks[0].photo_stem, int(erased.sum()),
+                int(residual.sum()))
+    return with_people_removed(composited, render_plate(inpainter, composited, residual, rendering), residual,
+                               rendering.plate_feather_pixels)
+
+
+def composite_stage(output_dir: Path, rendering: RenderingConfig, weights_dir: Path) -> int:
     tasks_by_photo: dict[str, list[PaintingTask]] = {}
     for task in read_plan(output_dir / PLAN_FILE_NAME):
         tasks_by_photo.setdefault(task.photo_stem, []).append(task)
     remover = BackgroundRemover()
+    inpainter = LamaInpainter(weights_dir, rendering.device)
     finished = 0
     for photo_stem, tasks in tasks_by_photo.items():
         plate = cv2.imread(str(plate_path(output_dir, photo_stem)))
         if plate is None:
             LOGGER.warning("plate missing: photo=%s", photo_stem)
             continue
-        composited = _composited_photo(remover, plate, tuple(tasks), output_dir, rendering)
+        composited = _composited_photo(remover, inpainter, plate, tuple(tasks), output_dir, rendering)
         cv2.imwrite(str(output_dir / f"{photo_stem}.png"), composited)
         finished += 1
         LOGGER.info("photo finished: photo=%s people=%d", photo_stem, len(tasks))

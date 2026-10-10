@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import cv2
 import numpy
 
@@ -27,29 +29,61 @@ def crop_to_alpha(character: numpy.ndarray) -> numpy.ndarray:
     return character[opaque_rows.min():opaque_rows.max() + 1, opaque_columns.min():opaque_columns.max() + 1]
 
 
-def fitted_into(box: BoundingBox, character_width: int, character_height: int) -> tuple[int, int]:
-    scale = min(box.width / character_width, box.height / character_height)
-    return max(1, int(character_width * scale)), max(1, int(character_height * scale))
+def height_matched(box: BoundingBox, character_width: int, character_height: int) -> tuple[int, int]:
+    scale = box.height / character_height
+    return max(1, int(round(character_width * scale))), max(1, box.height)
 
 
-def _placement(box: BoundingBox, width: int, height: int) -> tuple[int, int]:
-    return box.left + (box.width - width) // 2, box.bottom - height
+@dataclass(frozen=True)
+class PlacedCharacter:
+    canvas: numpy.ndarray
+    drawn_pixels: int
+
+    @property
+    def covered(self) -> numpy.ndarray:
+        return self.canvas[:, :, _ALPHA_CHANNEL] > _OPAQUE_THRESHOLD
+
+    def visible_fraction(self, occluders: numpy.ndarray) -> float:
+        return float((self.covered & ~occluders).sum()) / self.drawn_pixels if self.drawn_pixels else 0.0
 
 
-def paste_character(photo: numpy.ndarray, character: numpy.ndarray,
-                    box: BoundingBox) -> tuple[numpy.ndarray, numpy.ndarray]:
+def placed_on_canvas(character: numpy.ndarray, box: BoundingBox, shape: tuple[int, int]) -> PlacedCharacter:
     trimmed = crop_to_alpha(largest_component_only(character))
-    width, height = fitted_into(box, trimmed.shape[1], trimmed.shape[0])
+    width, height = height_matched(box, trimmed.shape[1], trimmed.shape[0])
     resized = cv2.resize(trimmed, (width, height), interpolation=cv2.INTER_AREA)
-    left, top = _placement(box, width, height)
-    region = photo[top:top + height, left:left + width]
-    alpha = resized[:, :, _ALPHA_CHANNEL:].astype(numpy.float32) / 255.0
-    blended = region.astype(numpy.float32) * (1.0 - alpha) + resized[:, :, :3].astype(numpy.float32) * alpha
-    composited = photo.copy()
-    composited[top:top + height, left:left + width] = numpy.clip(blended, 0, 255).astype(numpy.uint8)
-    covered = numpy.zeros(photo.shape[:2], dtype=bool)
-    covered[top:top + height, left:left + width] = resized[:, :, _ALPHA_CHANNEL] > _OPAQUE_THRESHOLD
-    return composited, covered
+    drawn_pixels = int((resized[:, :, _ALPHA_CHANNEL] > _OPAQUE_THRESHOLD).sum())
+    left, top = box.left + (box.width - width) // 2, box.top
+    canvas = numpy.zeros((shape[0], shape[1], 4), dtype=numpy.uint8)
+    canvas_left, canvas_top = max(0, left), max(0, top)
+    canvas_right, canvas_bottom = min(shape[1], left + width), min(shape[0], top + height)
+    if canvas_right > canvas_left and canvas_bottom > canvas_top:
+        canvas[canvas_top:canvas_bottom, canvas_left:canvas_right] = resized[
+                canvas_top - top:canvas_bottom - top, canvas_left - left:canvas_right - left]
+    return PlacedCharacter(canvas=canvas, drawn_pixels=drawn_pixels)
+
+
+def within_silhouette(placed: PlacedCharacter, silhouette: numpy.ndarray, box: BoundingBox, margin_ratio: float,
+                      free_top_ratio: float) -> PlacedCharacter:
+    radius = max(3, int(round(box.height * margin_ratio)))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+    allowed = cv2.dilate(silhouette.astype(numpy.uint8), kernel) > 0
+    allowed[:max(0, box.top + int(round(box.height * free_top_ratio)))] = True
+    clipped = placed.canvas.copy()
+    clipped[:, :, _ALPHA_CHANNEL] = numpy.where(allowed, placed.canvas[:, :, _ALPHA_CHANNEL], 0)
+    return PlacedCharacter(canvas=largest_component_only(clipped), drawn_pixels=placed.drawn_pixels)
+
+
+def pasted(photo: numpy.ndarray, placed: PlacedCharacter) -> numpy.ndarray:
+    alpha = placed.canvas[:, :, _ALPHA_CHANNEL:].astype(numpy.float32) / 255.0
+    blended = photo.astype(numpy.float32) * (1.0 - alpha) + placed.canvas[:, :, :3].astype(numpy.float32) * alpha
+    return numpy.clip(blended, 0, 255).astype(numpy.uint8)
+
+
+def paste_character(photo: numpy.ndarray, character: numpy.ndarray, box: BoundingBox, silhouette: numpy.ndarray,
+                    margin_ratio: float, free_top_ratio: float = 0.0) -> tuple[numpy.ndarray, numpy.ndarray]:
+    placed = within_silhouette(placed_on_canvas(character, box, photo.shape[:2]), silhouette, box, margin_ratio,
+                               free_top_ratio)
+    return pasted(photo, placed), placed.covered
 
 
 

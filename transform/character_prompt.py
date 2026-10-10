@@ -2,11 +2,23 @@ from __future__ import annotations
 
 from codex.character_models import PersonDescription
 from codex.drawing_style import STYLE_PHRASE
+from sharedkernel.utils.geometry import BoundingBox
+
+WHOLE_FIGURE_PHRASE = "full figure"
+UPPER_BODY_PHRASE = "upper body from the waist up, the body continues past the bottom edge of the frame"
+HEADROOM_PHRASE = "empty space above the head"
+_BOTTOM_EDGE_RATIO = 0.02
 
 
-def build_character_prompt(description: PersonDescription, subject: str) -> str:
+def shows_whole_figure(box: BoundingBox, photo_height: int, min_aspect: float) -> bool:
+    touches_bottom = box.bottom >= photo_height * (1.0 - _BOTTOM_EDGE_RATIO)
+    return not touches_bottom and box.height >= min_aspect * box.width
+
+
+def build_character_prompt(description: PersonDescription, subject: str, whole_figure: bool = True) -> str:
+    framing = WHOLE_FIGURE_PHRASE if whole_figure else UPPER_BODY_PHRASE
     return (f"{subject}, {description.pose}, facing {description.facing}, "
-            f"full figure, empty hands, no props, no scenery, {STYLE_PHRASE}")
+            f"{framing}, {HEADROOM_PHRASE}, empty hands, no props, no scenery, {STYLE_PHRASE}")
 
 
 SCENE_STYLE_PHRASE = "flat cel shaded cartoon character with heavy black outlines"

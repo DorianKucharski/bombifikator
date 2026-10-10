@@ -8,6 +8,7 @@ from reference_builder.torch_device import resolve_device
 from sharedkernel.logger import get_logger
 from sharedkernel.utils.geometry import BoundingBox
 from transform.person_models import PersonInstance
+from transform.person_selection import DetectedPerson, completed, in_foreground
 from transform.transform_config import SegmentationConfig
 
 LOGGER = get_logger("transform.person_detector")
@@ -37,34 +38,40 @@ class PersonDetector:
         self._model = YOLO(config.model_id)
         LOGGER.info("segmentation model loaded: model=%s device=%s", config.model_id, self._device)
 
-    def detect(self, image: numpy.ndarray) -> tuple[PersonInstance, ...]:
+    def _detections(self, image: numpy.ndarray) -> tuple[DetectedPerson, ...]:
         height, width = image.shape[:2]
         result = self._model.predict(
-                image, conf=self._config.confidence_threshold, device=self._device, verbose=False)[0]
+                image, conf=min(self._config.candidate_confidence, self._config.confidence_threshold),
+                device=self._device, retina_masks=True, verbose=False)[0]
         if result.masks is None:
             return ()
-        class_names = result.names
+        return tuple(
+                DetectedPerson(box=_to_box(raw_box, width, height), mask=_to_full_size_mask(raw_mask, height, width),
+                               confidence=float(confidence))
+                for raw_mask, raw_box, class_id, confidence in zip(
+                        result.masks.data.cpu().numpy(),
+                        result.boxes.xyxy.cpu().numpy(),
+                        result.boxes.cls.cpu().numpy(),
+                        result.boxes.conf.cpu().numpy(),
+                )
+                if result.names[int(class_id)] == _PERSON_CLASS_NAME
+        )
+
+    def detect(self, image: numpy.ndarray) -> tuple[PersonInstance, ...]:
+        height, width = image.shape[:2]
+        candidates = self._detections(image)
         minimum_area = self._config.min_person_area_ratio * height * width
-        people = []
-        for raw_mask, raw_box, class_id, confidence in zip(
-                result.masks.data.cpu().numpy(),
-                result.boxes.xyxy.cpu().numpy(),
-                result.boxes.cls.cpu().numpy(),
-                result.boxes.conf.cpu().numpy(),
-        ):
-            if class_names[int(class_id)] != _PERSON_CLASS_NAME:
-                continue
-            mask = _to_full_size_mask(raw_mask, height, width)
-            if mask.sum() < minimum_area:
-                continue
-            people.append(PersonInstance(
-                    person_index=len(people),
-                    box=_to_box(raw_box, width, height),
-                    mask=mask,
-                    confidence=float(confidence),
-            ))
-        people.sort(key=lambda person: person.pixel_area, reverse=True)
+        confident = tuple(
+                person for person in candidates
+                if person.confidence >= self._config.confidence_threshold and person.pixel_area >= minimum_area
+        )
+        whole = completed(confident, candidates, self._config.mask_containment, self._config.max_mask_growth)
+        chosen = in_foreground(whole, self._config.foreground_height_ratio, self._config.foreground_area_ratio)
+        LOGGER.info("people detected: confident=%d grown=%d foreground=%d", len(confident),
+                    sum(1 for before, after in zip(confident, whole) if after.pixel_area > before.pixel_area),
+                    len(chosen))
+        ordered = sorted(chosen, key=lambda person: person.pixel_area, reverse=True)
         return tuple(
                 PersonInstance(person_index=index, box=person.box, mask=person.mask, confidence=person.confidence)
-                for index, person in enumerate(people)
+                for index, person in enumerate(ordered)
         )

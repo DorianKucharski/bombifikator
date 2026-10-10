@@ -34,6 +34,11 @@ class SegmentationConfig:
     model_id: str
     confidence_threshold: float
     min_person_area_ratio: float
+    candidate_confidence: float
+    mask_containment: float
+    max_mask_growth: float
+    foreground_height_ratio: float
+    foreground_area_ratio: float
     device: str
 
     @classmethod
@@ -42,6 +47,13 @@ class SegmentationConfig:
                 model_id=config_provider.get_str("transform.segmentation.model_id", _SEGMENTATION_MODEL),
                 confidence_threshold=config_provider.get_float("transform.segmentation.confidence_threshold", 0.3),
                 min_person_area_ratio=config_provider.get_float("transform.segmentation.min_person_area_ratio", 0.002),
+                candidate_confidence=config_provider.get_float("transform.segmentation.candidate_confidence", 0.1),
+                mask_containment=config_provider.get_float("transform.segmentation.mask_containment", 0.9),
+                max_mask_growth=config_provider.get_float("transform.segmentation.max_mask_growth", 1.6),
+                foreground_height_ratio=config_provider.get_float(
+                        "transform.segmentation.foreground_height_ratio", 0.5),
+                foreground_area_ratio=config_provider.get_float(
+                        "transform.segmentation.foreground_area_ratio", 0.35),
                 device=config_provider.get_str("transform.segmentation.device", "auto"),
         )
 
@@ -90,6 +102,11 @@ class RenderingConfig:
     scene_strength: float
     scene_context_ratio: float
     scene_mask_dilation_ratio: float
+    silhouette_margin_ratio: float
+    whole_figure_min_aspect: float
+    free_top_ratio: float
+    min_visible_fraction: float
+    render_headroom_ratio: float
 
     @classmethod
     def from_config_provider(cls, config_provider: ConfigProvider) -> "RenderingConfig":
@@ -109,6 +126,13 @@ class RenderingConfig:
                 scene_context_ratio=config_provider.get_float("transform.rendering.scene_context_ratio", 0.5),
                 scene_mask_dilation_ratio=config_provider.get_float(
                         "transform.rendering.scene_mask_dilation_ratio", 0.06),
+                silhouette_margin_ratio=config_provider.get_float(
+                        "transform.rendering.silhouette_margin_ratio", 0.08),
+                whole_figure_min_aspect=config_provider.get_float(
+                        "transform.rendering.whole_figure_min_aspect", 1.8),
+                free_top_ratio=config_provider.get_float("transform.rendering.free_top_ratio", 0.45),
+                min_visible_fraction=config_provider.get_float("transform.rendering.min_visible_fraction", 0.4),
+                render_headroom_ratio=config_provider.get_float("transform.rendering.render_headroom_ratio", 0.1),
         )
 
 
