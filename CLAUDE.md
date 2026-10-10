@@ -48,10 +48,10 @@ twarzą i niebieski mech odpadły). 1200 jest kanciasty, 1600 zaczyna mazać tu�
 a osoby przypisane Faraonowi stały bokiem, więc w `quad_probe` wychodził szary szkieletowy robot bez
 nakrycia głowy. `[transform.characters.<slug>]` przyjmuje teraz opcjonalne `appearance`, które
 `TrainedCharacter.subject` wstawia zaraz po tokenie, w obu promptach (render i scena). Dla Faraona to
-`gold and blue striped pharaoh nemes headdress, glowing red eyes`. W `data/output/quad_nemes` nemes jest na
-trzech renderach z trzech, dwa zostały szkieletowym robotem, a jeden (duża postać na pierwszym planie
-w barze) zszedł w generycznego złotego faraona z ludzką twarzą. Jeśli to się powtarza, wyrzuć z dopisku
-słowo `pharaoh`. W treningu opis wyglądu w podpisie szkodził tokenowi (v4), przy inferencji to inna sprawa:
+`gold and blue striped nemes headdress, glowing red eyes`. Pierwsza wersja miała jeszcze słowo `pharaoh`
+(`data/output/quad_nemes`) i duża postać na pierwszym planie w barze zeszła w generycznego złotego faraona
+z ludzką twarzą. Bez niego (`data/output/quad_nemes2`) wszystkie trzy rendery to szkieletowy robot
+z nemesem i czerwonymi oczami. Dopisek ma nazywać cechy, nie archetyp, bo archetyp przykrywa LoRA. W treningu opis wyglądu w podpisie szkodził tokenowi (v4), przy inferencji to inna sprawa:
 LoRA już jest, a dopisek tylko ją dociąga.
 
 **Etykiety klastrów kłamały i dwa treningi poszły w kosz.** Karty `admiral-maurycjusz-borubar` przedstawiały
