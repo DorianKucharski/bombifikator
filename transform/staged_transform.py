@@ -8,8 +8,8 @@ import cv2
 import numpy
 import torch
 
-from codex.character_matcher import usable_characters
-from codex.character_models import PersonDescription
+from codex.character_matcher import best_choice, usable_characters
+from codex.character_models import Character, PersonDescription
 from codex.character_store import CharacterStore
 from reference_builder.background_remover import BackgroundRemover
 from sharedkernel.clients.anthropic_client import StructuredExtractionClient
@@ -17,7 +17,7 @@ from sharedkernel.logger import get_logger
 from sharedkernel.utils.paths import ensure_directory
 from transform.background_plate import render_plate
 from transform.character_blending import toned_into_scene, with_contact_shadow
-from transform.character_prompt import build_character_prompt
+from transform.character_prompt import build_character_prompt, build_scene_prompt
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
 from transform.lama_inpainter import LamaInpainter
 from transform.painting_plan import PaintingTask, read_plan, write_plan
@@ -26,9 +26,10 @@ from transform.person_describer import build_system_prompt, describe_person
 from transform.person_detector import PersonDetector
 from transform.person_eraser import people_mask
 from transform.person_models import PersonInstance
-from transform.qwen_painter import EncodedPrompt, QwenEmbeddedPainter, QwenPromptEncoder
-from transform.transform_config import (DescriptionConfig, MatchingConfig, RenderingConfig, SegmentationConfig,
-                                        TransformPaths)
+from transform.qwen_painter import EncodedPrompt, QwenEmbeddedPainter, QwenPromptEncoder, QwenScenePainter
+from transform.scene_inpainting import grown_around, inpaint_window, pasted_back, window_image, window_mask
+from transform.transform_config import (CharacterLoraConfig, DescriptionConfig, MatchingConfig, RenderingConfig,
+                                        SegmentationConfig, TransformPaths)
 
 LOGGER = get_logger("transform.staged_transform")
 
@@ -36,6 +37,8 @@ PLAN_FILE_NAME = "plan.toml"
 PROMPTS_FILE_NAME = "prompts.pt"
 PLATES_DIR_NAME = "plates"
 RENDERS_DIR_NAME = "renders"
+MASKS_DIR_NAME = "masks"
+SCENES_DIR_NAME = "scenes"
 _PHOTO_SUFFIXES = frozenset({".jpg", ".jpeg", ".png"})
 
 
@@ -45,6 +48,7 @@ class _PhotoPlan:
     image: numpy.ndarray
     people: tuple[PersonInstance, ...]
     descriptions: dict[int, PersonDescription]
+    choices: dict[int, tuple[str, ...]]
 
 
 def _released() -> None:
@@ -68,6 +72,21 @@ def render_path(output_dir: Path, task: PaintingTask) -> Path:
     return output_dir / RENDERS_DIR_NAME / f"{task.photo_stem}_person{task.person_index}.png"
 
 
+def mask_path(output_dir: Path, photo_stem: str, person_index: int) -> Path:
+    return output_dir / MASKS_DIR_NAME / f"{photo_stem}_person{person_index}.png"
+
+
+def scene_path(output_dir: Path, photo_stem: str) -> Path:
+    return output_dir / SCENES_DIR_NAME / f"{photo_stem}.png"
+
+
+def _write_masks(plans: tuple[_PhotoPlan, ...], output_dir: Path) -> None:
+    for plan in plans:
+        for person in _described_people(plan):
+            cv2.imwrite(str(mask_path(output_dir, plan.image_path.stem, person.person_index)),
+                        person.mask.astype(numpy.uint8) * 255)
+
+
 def _planned_photo(detector: PersonDetector, client: StructuredExtractionClient, system_prompt: str,
                    image_path: Path) -> _PhotoPlan | None:
     image = cv2.imread(str(image_path))
@@ -76,13 +95,16 @@ def _planned_photo(detector: PersonDetector, client: StructuredExtractionClient,
         return None
     people = detector.detect(image)
     descriptions = {}
+    choices = {}
     for person in people:
         answer = describe_person(client, system_prompt, image, person)
         if answer is not None:
-            descriptions[person.person_index] = answer[0]
+            descriptions[person.person_index], choices[person.person_index] = answer
+            LOGGER.info("person described: photo=%s person=%d sex=%s outfit=%s choices=%s", image_path.name,
+                        person.person_index, answer[0].sex.value, answer[0].outfit, ", ".join(answer[1]))
     LOGGER.info("photo planned: path=%s people=%d described=%d", image_path.name, len(people), len(descriptions))
-    return _PhotoPlan(image_path=image_path, image=image, people=people, descriptions=descriptions) \
-        if descriptions else None
+    return _PhotoPlan(image_path=image_path, image=image, people=people, descriptions=descriptions,
+                      choices=choices) if descriptions else None
 
 
 def _described_people(plan: _PhotoPlan) -> tuple[PersonInstance, ...]:
@@ -116,25 +138,54 @@ def _farthest_first(plan: _PhotoPlan) -> tuple[PersonInstance, ...]:
     return tuple(sorted(_described_people(plan), key=lambda person: person.pixel_area))
 
 
-def _painting_tasks(plans: tuple[_PhotoPlan, ...], token: str) -> tuple[PaintingTask, ...]:
-    return tuple(
-            PaintingTask(
-                    photo_stem=plan.image_path.stem,
-                    person_index=person.person_index,
-                    box=person.box,
-                    prompt=build_character_prompt(plan.descriptions[person.person_index], token),
-            )
-            for plan in plans for person in _farthest_first(plan)
+def _painting_task(plan: _PhotoPlan, person: PersonInstance, characters: dict[str, Character],
+                   loras: CharacterLoraConfig) -> PaintingTask | None:
+    description = plan.descriptions[person.person_index]
+    slug = best_choice(plan.choices[person.person_index], characters, description)
+    if slug is None:
+        LOGGER.warning("no trained character chosen: photo=%s person=%d choices=%s", plan.image_path.name,
+                       person.person_index, ", ".join(plan.choices[person.person_index]))
+        return None
+    LOGGER.info("character assigned: photo=%s person=%d slug=%s", plan.image_path.name, person.person_index, slug)
+    token = loras.by_slug()[slug].token
+    return PaintingTask(
+            photo_stem=plan.image_path.stem,
+            person_index=person.person_index,
+            slug=slug,
+            box=person.box,
+            prompt=build_character_prompt(description, token),
+            scene_prompt=build_scene_prompt(description, token),
     )
 
 
-def encode_stage(input_dir: Path, output_dir: Path, token: str, paths: TransformPaths,
-                 segmentation: SegmentationConfig, description: DescriptionConfig, matching: MatchingConfig,
-                 rendering: RenderingConfig) -> tuple[PaintingTask, ...]:
-    for directory in (output_dir, output_dir / PLATES_DIR_NAME, output_dir / RENDERS_DIR_NAME):
+def _painting_tasks(plans: tuple[_PhotoPlan, ...], characters: dict[str, Character],
+                    loras: CharacterLoraConfig) -> tuple[PaintingTask, ...]:
+    tasks = (_painting_task(plan, person, characters, loras) for plan in plans for person in _farthest_first(plan))
+    return tuple(task for task in tasks if task is not None)
+
+
+def _trained_characters(paths: TransformPaths, matching: MatchingConfig,
+                        loras: CharacterLoraConfig) -> tuple[Character, ...]:
+    trained_slugs = frozenset(loras.by_slug())
+    characters = tuple(
+            character for character in
+            usable_characters(tuple(CharacterStore(paths.characters_dir).load_all()), matching.allow_thin_coverage)
+            if character.slug in trained_slugs
+    )
+    if not characters:
+        raise ValueError(f"no character from transform.characters found in {paths.characters_dir}: "
+                         f"{', '.join(sorted(trained_slugs))}")
+    return characters
+
+
+def encode_stage(input_dir: Path, output_dir: Path, paths: TransformPaths, segmentation: SegmentationConfig,
+                 description: DescriptionConfig, matching: MatchingConfig, rendering: RenderingConfig,
+                 loras: CharacterLoraConfig) -> tuple[PaintingTask, ...]:
+    for directory in (output_dir, output_dir / PLATES_DIR_NAME, output_dir / RENDERS_DIR_NAME,
+                      output_dir / MASKS_DIR_NAME):
         ensure_directory(directory)
-    characters = usable_characters(
-            tuple(CharacterStore(paths.characters_dir).load_all()), matching.allow_thin_coverage)
+    characters = _trained_characters(paths, matching, loras)
+    LOGGER.info("catalogue: %s", ", ".join(character.slug for character in characters))
     client = StructuredExtractionClient(
             api_key=description.api_key,
             model=description.model,
@@ -153,19 +204,22 @@ def encode_stage(input_dir: Path, output_dir: Path, token: str, paths: Transform
     LOGGER.info("planning finished: photos=%d", len(plans))
 
     _erase_people(plans, paths.weights_dir, rendering, output_dir)
-    tasks = _painting_tasks(plans, token)
+    _write_masks(plans, output_dir)
+    tasks = _painting_tasks(plans, {character.slug: character for character in characters}, loras)
     encoder = QwenPromptEncoder(rendering)
     LOGGER.info("prompt encoder on gpu: free_gb=%.1f", _free_gigabytes())
     encoded = {prompt: encoder.encode(prompt)
-               for prompt in (CHARACTER_NEGATIVE_PROMPT,) + tuple({task.prompt for task in tasks})}
+               for prompt in (CHARACTER_NEGATIVE_PROMPT,)
+               + tuple({prompt for task in tasks for prompt in (task.prompt, task.scene_prompt)})}
     torch.save(encoded, output_dir / PROMPTS_FILE_NAME)
     write_plan(output_dir / PLAN_FILE_NAME, tasks)
     LOGGER.info("encoding finished: tasks=%d prompts=%d", len(tasks), len(encoded))
     return tasks
 
 
-def paint_stage(output_dir: Path, lora_path: Path, rendering: RenderingConfig) -> int:
-    tasks = read_plan(output_dir / PLAN_FILE_NAME)
+def paint_stage(output_dir: Path, loras: CharacterLoraConfig, rendering: RenderingConfig) -> int:
+    tasks = tuple(sorted(read_plan(output_dir / PLAN_FILE_NAME), key=lambda task: task.slug))
+    planned = loras.restricted_to(frozenset(task.slug for task in tasks))
     encoded: dict[str, EncodedPrompt] = torch.load(output_dir / PROMPTS_FILE_NAME, weights_only=False)
     ensure_directory(output_dir / RENDERS_DIR_NAME)
     painter = None
@@ -175,9 +229,10 @@ def paint_stage(output_dir: Path, lora_path: Path, rendering: RenderingConfig) -
             LOGGER.info("render reused: photo=%s person=%d", task.photo_stem, task.person_index)
             continue
         if painter is None:
-            painter = QwenEmbeddedPainter(rendering, lora_path)
-        LOGGER.info("painting: photo=%s person=%d box=%dx%d free_gb=%.1f", task.photo_stem, task.person_index,
-                    task.box.width, task.box.height, _free_gigabytes())
+            painter = QwenEmbeddedPainter(rendering, planned.characters)
+        painter.use(task.slug)
+        LOGGER.info("painting: photo=%s person=%d slug=%s box=%dx%d free_gb=%.1f", task.photo_stem,
+                    task.person_index, task.slug, task.box.width, task.box.height, _free_gigabytes())
         rendered = painter.paint(encoded[task.prompt], encoded[CHARACTER_NEGATIVE_PROMPT],
                                  task.box.width, task.box.height, rendering.seed + task.person_index)
         cv2.imwrite(str(render_path(output_dir, task)), rendered)
@@ -217,4 +272,58 @@ def composite_stage(output_dir: Path, rendering: RenderingConfig) -> int:
         cv2.imwrite(str(output_dir / f"{photo_stem}.png"), composited)
         finished += 1
         LOGGER.info("photo finished: photo=%s people=%d", photo_stem, len(tasks))
+    return finished
+
+
+def _person_mask(output_dir: Path, task: PaintingTask, rendering: RenderingConfig) -> numpy.ndarray | None:
+    mask = cv2.imread(str(mask_path(output_dir, task.photo_stem, task.person_index)), cv2.IMREAD_GRAYSCALE)
+    if mask is None:
+        LOGGER.warning("mask missing: photo=%s person=%d", task.photo_stem, task.person_index)
+        return None
+    return grown_around(mask, task.box, rendering.scene_mask_dilation_ratio)
+
+
+def _painted_scene(painter: QwenScenePainter, plate: numpy.ndarray, tasks: tuple[PaintingTask, ...],
+                   encoded: dict[str, EncodedPrompt], output_dir: Path, rendering: RenderingConfig) -> numpy.ndarray:
+    canvas = plate
+    for task in tasks:
+        mask = _person_mask(output_dir, task, rendering)
+        if mask is None:
+            continue
+        window = inpaint_window(task.box, canvas.shape, rendering.scene_context_ratio, rendering.render_pixels)
+        painter.use(task.slug)
+        LOGGER.info("painting into scene: photo=%s person=%d slug=%s window=%dx%d", task.photo_stem,
+                    task.person_index, task.slug, window.render_width, window.render_height)
+        painted = painter.paint(encoded[task.scene_prompt], encoded[CHARACTER_NEGATIVE_PROMPT],
+                                window_image(canvas, window), window_mask(mask, window),
+                                rendering.seed + task.person_index)
+        canvas = pasted_back(canvas, painted, mask, window, rendering.plate_feather_pixels)
+        torch.cuda.empty_cache()
+    return canvas
+
+
+def scene_stage(output_dir: Path, loras: CharacterLoraConfig, rendering: RenderingConfig) -> int:
+    tasks = read_plan(output_dir / PLAN_FILE_NAME)
+    encoded: dict[str, EncodedPrompt] = torch.load(output_dir / PROMPTS_FILE_NAME, weights_only=False)
+    ensure_directory(output_dir / SCENES_DIR_NAME)
+    tasks_by_photo: dict[str, list[PaintingTask]] = {}
+    for task in tasks:
+        tasks_by_photo.setdefault(task.photo_stem, []).append(task)
+    painter = None
+    finished = 0
+    for photo_stem, photo_tasks in tasks_by_photo.items():
+        if scene_path(output_dir, photo_stem).is_file():
+            LOGGER.info("scene reused: photo=%s", photo_stem)
+            continue
+        plate = cv2.imread(str(plate_path(output_dir, photo_stem)))
+        if plate is None:
+            LOGGER.warning("plate missing: photo=%s", photo_stem)
+            continue
+        if painter is None:
+            painter = QwenScenePainter(rendering, loras.restricted_to(
+                    frozenset(task.slug for task in tasks)).characters)
+        scene = _painted_scene(painter, plate, tuple(photo_tasks), encoded, output_dir, rendering)
+        cv2.imwrite(str(scene_path(output_dir, photo_stem)), scene)
+        finished += 1
+        LOGGER.info("scene finished: photo=%s people=%d", photo_stem, len(photo_tasks))
     return finished

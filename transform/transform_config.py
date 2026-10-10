@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sharedkernel.config_provider import ConfigProvider
 
@@ -76,7 +77,6 @@ class MatchingConfig:
 @dataclass(frozen=True)
 class RenderingConfig:
     base_model_id: str
-    lora_path: Path
     device: str
     inference_steps: int
     true_cfg_scale: float
@@ -87,12 +87,14 @@ class RenderingConfig:
     plate_feather_pixels: int
     scene_tone_strength: float
     shadow_darkness: float
+    scene_strength: float
+    scene_context_ratio: float
+    scene_mask_dilation_ratio: float
 
     @classmethod
     def from_config_provider(cls, config_provider: ConfigProvider) -> "RenderingConfig":
         return cls(
                 base_model_id=config_provider.get_str("transform.rendering.base_model_id", _BASE_MODEL),
-                lora_path=config_provider.get_path("transform.rendering.lora_path", "data/loras/identity.safetensors"),
                 device=config_provider.get_str("transform.rendering.device", "auto"),
                 inference_steps=config_provider.get_int("transform.rendering.inference_steps", 40),
                 true_cfg_scale=config_provider.get_float("transform.rendering.true_cfg_scale", 4.0),
@@ -103,4 +105,40 @@ class RenderingConfig:
                 plate_feather_pixels=config_provider.get_int("transform.rendering.plate_feather_pixels", 25),
                 scene_tone_strength=config_provider.get_float("transform.rendering.scene_tone_strength", 0.35),
                 shadow_darkness=config_provider.get_float("transform.rendering.shadow_darkness", 0.35),
+                scene_strength=config_provider.get_float("transform.rendering.scene_strength", 1.0),
+                scene_context_ratio=config_provider.get_float("transform.rendering.scene_context_ratio", 0.5),
+                scene_mask_dilation_ratio=config_provider.get_float(
+                        "transform.rendering.scene_mask_dilation_ratio", 0.06),
         )
+
+
+@dataclass(frozen=True)
+class TrainedCharacter:
+    slug: str
+    token: str
+    lora_path: Path
+
+
+def _trained_character(slug: str, entry: Any) -> TrainedCharacter:
+    if not isinstance(entry, dict) or "token" not in entry or "lora_path" not in entry:
+        raise ValueError(f"character '{slug}' in transform.characters needs both 'token' and 'lora_path'")
+    return TrainedCharacter(slug=slug, token=str(entry["token"]), lora_path=Path(str(entry["lora_path"])))
+
+
+@dataclass(frozen=True)
+class CharacterLoraConfig:
+    characters: tuple[TrainedCharacter, ...]
+
+    @classmethod
+    def from_config_provider(cls, config_provider: ConfigProvider) -> "CharacterLoraConfig":
+        table = config_provider.get("transform.characters")
+        if not isinstance(table, dict) or not table:
+            raise ValueError("transform.characters must list at least one character with its token and lora_path")
+        return cls(characters=tuple(_trained_character(slug, entry) for slug, entry in sorted(table.items())))
+
+    def by_slug(self) -> dict[str, TrainedCharacter]:
+        return {character.slug: character for character in self.characters}
+
+    def restricted_to(self, slugs: frozenset[str]) -> "CharacterLoraConfig":
+        return CharacterLoraConfig(characters=tuple(
+                character for character in self.characters if character.slug in slugs))

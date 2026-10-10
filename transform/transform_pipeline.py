@@ -6,7 +6,7 @@ from pathlib import Path
 import cv2
 import numpy
 
-from codex.character_matcher import acceptable_choices, assign_without_repeats, usable_characters
+from codex.character_matcher import best_choice, usable_characters
 from codex.character_models import Character, PersonDescription
 from codex.character_store import CharacterStore
 from reference_builder.background_remover import BackgroundRemover
@@ -24,8 +24,7 @@ from transform.person_detector import PersonDetector
 from transform.person_eraser import people_mask
 from transform.person_models import CharacterAssignment, PersonInstance
 from transform.qwen_painter import QwenCharacterPainter
-from transform.token_map import read_token_map
-from transform.transform_config import (DescriptionConfig, MatchingConfig, RenderingConfig,
+from transform.transform_config import (CharacterLoraConfig, DescriptionConfig, MatchingConfig, RenderingConfig,
                                         SegmentationConfig, TransformPaths)
 
 LOGGER = get_logger("transform.transform_pipeline")
@@ -55,13 +54,13 @@ def _describe_all(client: StructuredExtractionClient, system_prompt: str, image:
 def _assign_characters(characters_by_slug: dict[str, Character],
                        described: dict[int, tuple[PersonDescription, tuple[str, ...]]],
                        ) -> tuple[CharacterAssignment, ...]:
-    choices = {
-        person_index: acceptable_choices(slugs, characters_by_slug, description)
+    chosen = {
+        person_index: best_choice(slugs, characters_by_slug, description)
         for person_index, (description, slugs) in described.items()
     }
     return tuple(
             CharacterAssignment(person_index=person_index, slug=slug)
-            for person_index, slug in sorted(assign_without_repeats(choices).items())
+            for person_index, slug in sorted(chosen.items()) if slug is not None
     )
 
 
@@ -78,6 +77,7 @@ def transform_photo(
         description: DescriptionConfig,
         matching: MatchingConfig,
         rendering: RenderingConfig,
+        loras: CharacterLoraConfig,
 ) -> TransformReport:
     image = cv2.imread(str(image_path))
     if image is None:
@@ -95,18 +95,24 @@ def transform_photo(
             max_tokens=description.max_tokens,
             effort=description.effort,
     )
-    characters = usable_characters(
-            tuple(CharacterStore(paths.characters_dir).load_all()), matching.allow_thin_coverage)
+    trained = loras.by_slug()
+    characters = tuple(
+            character for character in
+            usable_characters(tuple(CharacterStore(paths.characters_dir).load_all()), matching.allow_thin_coverage)
+            if character.slug in trained
+    )
     if not characters:
-        raise ValueError(f"no character with reference coverage in {paths.characters_dir}: run 'references build'")
+        raise ValueError(f"no character from transform.characters found in {paths.characters_dir}")
     characters_by_slug = {character.slug: character for character in characters}
 
     described = _describe_all(client, build_system_prompt(characters), image, people)
     assignments = _assign_characters(characters_by_slug, described)
     people_by_index = {person.person_index: person for person in people}
+    if not assignments:
+        raise ValueError(f"no person on {image_path} was matched to a trained character")
 
-    painter = QwenCharacterPainter(rendering, rendering.lora_path)
-    tokens = read_token_map(paths.tokens_path)
+    painter = QwenCharacterPainter(rendering, loras.restricted_to(
+            frozenset(assignment.slug for assignment in assignments)).characters)
     remover = BackgroundRemover()
     replaceable = tuple(people_by_index[assignment.person_index] for assignment in assignments)
     people_to_erase = people_mask(image.shape[:2], replaceable, rendering.erase_dilation_ratio)
@@ -119,10 +125,8 @@ def transform_photo(
     )
     replaced = 0
     for assignment in _farthest_first(assignments, people_by_index):
-        token = tokens.get(assignment.slug)
-        if token is None:
-            LOGGER.warning("character outside the trained token map: slug=%s", assignment.slug)
-            continue
+        token = trained[assignment.slug].token
+        painter.use(assignment.slug)
         person = people_by_index[assignment.person_index]
         rendered = paint_character(
                 painter,

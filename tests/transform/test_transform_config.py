@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 from sharedkernel.config_provider import ConfigProvider
-from transform.transform_config import DescriptionConfig, RenderingConfig, SegmentationConfig, TransformPaths
+from transform.transform_config import (CharacterLoraConfig, DescriptionConfig, RenderingConfig,
+                                        SegmentationConfig, TrainedCharacter, TransformPaths)
 
 _EMPTY_CONFIG = """
 [logging]
@@ -16,6 +17,21 @@ _OVERRIDDEN_CONFIG = """
 [transform.rendering]
 inference_steps = 12
 seed = 7
+"""
+
+_CHARACTERS_CONFIG = """
+[transform.characters.tytus-bomba]
+token = "klombu"
+lora_path = "data/loras/klombu.safetensors"
+
+[transform.characters.chorazy-torpeda]
+token = "tuvvel"
+lora_path = "data/loras/tuvvel.safetensors"
+"""
+
+_CHARACTER_WITHOUT_LORA_CONFIG = """
+[transform.characters.tytus-bomba]
+token = "klombu"
 """
 
 
@@ -63,6 +79,31 @@ class TestTransformConfig(unittest.TestCase):
         with self.assertRaises(ValueError) as raised:
             DescriptionConfig.from_config_provider(self._provider(_EMPTY_CONFIG))
         self.assertIn("BOMBIFIKATOR_ANTHROPIC_API_KEY", str(raised.exception))
+
+
+    def test_trained_characters_are_read_by_slug(self) -> None:
+        loras = CharacterLoraConfig.from_config_provider(self._provider(_CHARACTERS_CONFIG))
+        self.assertEqual(
+                TrainedCharacter(slug="chorazy-torpeda", token="tuvvel",
+                                 lora_path=Path("data/loras/tuvvel.safetensors")),
+                loras.by_slug()["chorazy-torpeda"],
+        )
+        self.assertEqual("klombu", loras.by_slug()["tytus-bomba"].token)
+
+    def test_trained_characters_can_be_narrowed_to_the_planned_ones(self) -> None:
+        loras = CharacterLoraConfig.from_config_provider(self._provider(_CHARACTERS_CONFIG))
+        narrowed = loras.restricted_to(frozenset({"tytus-bomba"}))
+        self.assertEqual(("tytus-bomba",), tuple(character.slug for character in narrowed.characters))
+
+    def test_missing_characters_raise_naming_the_key(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            CharacterLoraConfig.from_config_provider(self._provider(_EMPTY_CONFIG))
+        self.assertIn("transform.characters", str(raised.exception))
+
+    def test_character_without_a_lora_raises_naming_the_character(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            CharacterLoraConfig.from_config_provider(self._provider(_CHARACTER_WITHOUT_LORA_CONFIG))
+        self.assertIn("tytus-bomba", str(raised.exception))
 
 
 if __name__ == "__main__":

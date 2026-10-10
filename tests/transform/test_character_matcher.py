@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import unittest
 
-from codex.character_matcher import (acceptable_choices, assign_without_repeats, sex_allows, usable_characters)
+from codex.character_matcher import (acceptable_choices, assign_without_repeats, best_choice, sex_allows,
+                                     usable_characters)
 from codex.character_models import (AgeGroup, AppearanceTraits, Build, Character, PersonDescription, Prominence,
                                     ReferenceCoverage, Sex)
 
@@ -63,6 +64,18 @@ class TestCharacterMatcher(unittest.TestCase):
 
     def test_the_order_of_the_choices_is_kept(self) -> None:
         self.assertEqual(("robot", "male-one"), acceptable_choices(("robot", "male-one"), _CATALOGUE, _DESCRIPTION))
+
+
+class TestBestChoice(unittest.TestCase):
+
+    def test_the_first_choice_of_the_right_sex_wins(self) -> None:
+        self.assertEqual("male-one", best_choice(("female-one", "male-one"), _CATALOGUE, _DESCRIPTION))
+
+    def test_a_choice_of_the_wrong_sex_is_taken_when_nothing_else_fits(self) -> None:
+        self.assertEqual("female-one", best_choice(("wymyslony", "female-one"), _CATALOGUE, _DESCRIPTION))
+
+    def test_no_choice_from_the_catalogue_gives_nothing(self) -> None:
+        self.assertIsNone(best_choice(("wymyslony",), _CATALOGUE, _DESCRIPTION))
 
 
 class TestAssignmentWithoutRepeats(unittest.TestCase):

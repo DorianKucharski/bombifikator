@@ -13,8 +13,12 @@ rsync -rlt data/input/ "${POD}:${POD_ROOT}/data/input/"
 rsync -rlt data/references/cards/ "${POD}:${POD_ROOT}/data/references/cards/"
 rsync -rlt data/codex/characters/ "${POD}:${POD_ROOT}/data/codex/characters/"
 
-LORA=$(python3 -c "import tomllib; print(tomllib.load(open('config/config.toml','rb'))['transform']['rendering']['lora_path'])")
-if [ -f "${LORA}" ]; then
+LORAS=$(python3 -c "import tomllib; characters = tomllib.load(open('config/config.toml','rb'))['transform']['characters']; print(' '.join(entry['lora_path'] for entry in characters.values()))")
+for LORA in ${LORAS}; do
+    if [ ! -f "${LORA}" ]; then
+        echo "missing LoRA ${LORA}" >&2
+        exit 1
+    fi
     ssh "${POD}" "mkdir -p ${POD_ROOT}/$(dirname "${LORA}")"
     rsync -rlt --info=progress2 "${LORA}" "${POD}:${POD_ROOT}/${LORA}"
-fi
+done

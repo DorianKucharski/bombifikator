@@ -11,8 +11,8 @@ from harvester.harvester_config import FrameExtractionConfig, HarvesterConfig
 from reference_builder.reference_config import (ClusteringConfig, DetectionConfig, EmbeddingConfig, LabelingConfig,
                                                 ReferencePaths, SelectionConfig)
 from training.training_config import DatasetConfig, PreviewConfig
-from transform.transform_config import (DescriptionConfig, MatchingConfig, RenderingConfig,
-                                        SegmentationConfig, TransformPaths)
+from transform.transform_config import (CharacterLoraConfig, DescriptionConfig, MatchingConfig, RenderingConfig,
+                                        SegmentationConfig, TrainedCharacter, TransformPaths)
 from sharedkernel.config_provider import ConfigProvider
 from sharedkernel.env_file import load_env_file
 from sharedkernel.logger import get_logger, set_log_level
@@ -236,6 +236,7 @@ def transform_photo_command(
             DescriptionConfig.from_config_provider(config_provider),
             MatchingConfig.from_config_provider(config_provider),
             rendering if seed is None else replace(rendering, seed=seed),
+            CharacterLoraConfig.from_config_provider(config_provider),
     )
     LOGGER.info("transform finished: detected=%d described=%d replaced=%d output=%s",
                 report.people_detected, report.people_described, report.people_replaced, report.output_path)
@@ -247,21 +248,26 @@ def transform_photo_command(
 def transform_encode_command(
         input_dir: Path = typer.Argument(..., help="Katalog ze zdjeciami wejsciowymi"),
         out: Path = typer.Argument(..., help="Katalog roboczy przebiegu"),
-        token: str = typer.Option(..., "--token", help="Token wytrenowanej postaci, jeden na caly przebieg"),
+        character: str = typer.Option(None, "--character", help="Slug postaci wymuszonej na wszystkich osobach"),
         config_path: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
 ) -> None:
     from transform.staged_transform import encode_stage
 
     config_provider = _config_provider(config_path)
+    loras = CharacterLoraConfig.from_config_provider(config_provider)
+    if character is not None:
+        if character not in loras.by_slug():
+            raise typer.BadParameter(f"'{character}' has no LoRA in transform.characters", param_hint="--character")
+        loras = loras.restricted_to(frozenset({character}))
     tasks = encode_stage(
             input_dir,
             out,
-            token,
             TransformPaths.from_config_provider(config_provider),
             SegmentationConfig.from_config_provider(config_provider),
             DescriptionConfig.from_config_provider(config_provider),
             MatchingConfig.from_config_provider(config_provider),
             RenderingConfig.from_config_provider(config_provider),
+            loras,
     )
     LOGGER.info("encode finished: tasks=%d out=%s", len(tasks), out)
 
@@ -269,13 +275,27 @@ def transform_encode_command(
 @transform_app.command("paint")
 def transform_paint_command(
         out: Path = typer.Argument(..., help="Katalog roboczy przebiegu"),
-        lora: Path = typer.Option(None, "--lora", help="Plik LoRA, domyslnie z konfiguracji"),
         config_path: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
 ) -> None:
     from transform.staged_transform import paint_stage
 
-    rendering = RenderingConfig.from_config_provider(_config_provider(config_path))
-    LOGGER.info("paint finished: painted=%d", paint_stage(out, lora or rendering.lora_path, rendering))
+    config_provider = _config_provider(config_path)
+    painted = paint_stage(out, CharacterLoraConfig.from_config_provider(config_provider),
+                          RenderingConfig.from_config_provider(config_provider))
+    LOGGER.info("paint finished: painted=%d", painted)
+
+
+@transform_app.command("scene")
+def transform_scene_command(
+        out: Path = typer.Argument(..., help="Katalog roboczy przebiegu"),
+        config_path: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
+) -> None:
+    from transform.staged_transform import scene_stage
+
+    config_provider = _config_provider(config_path)
+    finished = scene_stage(out, CharacterLoraConfig.from_config_provider(config_provider),
+                           RenderingConfig.from_config_provider(config_provider))
+    LOGGER.info("scene finished: photos=%d out=%s", finished, out)
 
 
 @transform_app.command("composite")
@@ -337,7 +357,8 @@ def training_preview(
     from transform.qwen_painter import QwenCharacterPainter
 
     config_provider = _config_provider(config_path)
-    painter = QwenCharacterPainter(RenderingConfig.from_config_provider(config_provider), lora)
+    previewed = TrainedCharacter(slug=lora.stem, token=lora.stem, lora_path=lora)
+    painter = QwenCharacterPainter(RenderingConfig.from_config_provider(config_provider), (previewed,))
     written = write_token_previews(painter, PreviewConfig.from_config_provider(config_provider))
     LOGGER.info("previews finished: characters=%d", written)
 

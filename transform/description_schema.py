@@ -41,9 +41,8 @@ PERSON_DESCRIPTION_SCHEMA: dict[str, Any] = {
         "character_slugs": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "Exactly three slugs from the catalogue, best match first. Judge by how well the "
-                           "character "
-                           "would stand in for this person: build, sex, age, hair, facial hair, headgear and "
+            "description": "Three slugs from the catalogue, or every slug when the catalogue lists fewer, "
+                           "best match first, without repeats. Judge by how well the character would stand in for this person: build, sex, age, hair, facial hair, headgear and "
                            "clothing. Slugs only, exactly as spelled in the catalogue.",
         },
     },
