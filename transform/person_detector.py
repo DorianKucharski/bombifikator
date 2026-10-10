@@ -8,7 +8,8 @@ from reference_builder.torch_device import resolve_device
 from sharedkernel.logger import get_logger
 from sharedkernel.utils.geometry import BoundingBox
 from transform.person_models import PersonInstance
-from transform.person_selection import DetectedPerson, completed, in_foreground
+from transform.depth_estimator import DepthEstimator
+from transform.person_selection import DetectedPerson, completed, in_foreground, nearness
 from transform.transform_config import SegmentationConfig
 
 LOGGER = get_logger("transform.person_detector")
@@ -36,6 +37,7 @@ class PersonDetector:
         self._config = config
         self._device = resolve_device(config.device)
         self._model = YOLO(config.model_id)
+        self._depth = DepthEstimator(config.depth_model_id, self._device)
         LOGGER.info("segmentation model loaded: model=%s device=%s", config.model_id, self._device)
 
     def _detections(self, image: numpy.ndarray) -> tuple[DetectedPerson, ...]:
@@ -66,10 +68,12 @@ class PersonDetector:
                 if person.confidence >= self._config.confidence_threshold and person.pixel_area >= minimum_area
         )
         whole = completed(confident, candidates, self._config.mask_containment, self._config.max_mask_growth)
-        chosen = in_foreground(whole, self._config.foreground_height_ratio, self._config.foreground_area_ratio)
-        LOGGER.info("people detected: confident=%d grown=%d foreground=%d", len(confident),
+        closeness = nearness(whole, self._depth.disparity(image)) if whole else ()
+        chosen = in_foreground(whole, closeness, self._config.foreground_height_ratio,
+                               self._config.foreground_area_ratio, self._config.foreground_depth_ratio)
+        LOGGER.info("people detected: confident=%d grown=%d foreground=%d nearness=%s", len(confident),
                     sum(1 for before, after in zip(confident, whole) if after.pixel_area > before.pixel_area),
-                    len(chosen))
+                    len(chosen), ", ".join(f"{near:.2f}" for near in closeness))
         ordered = sorted(chosen, key=lambda person: person.pixel_area, reverse=True)
         return tuple(
                 PersonInstance(person_index=index, box=person.box, mask=person.mask, confidence=person.confidence)

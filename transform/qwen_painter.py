@@ -145,6 +145,38 @@ def _to_mask_image(mask: numpy.ndarray) -> Image.Image:
     return Image.fromarray((mask > 0).astype(numpy.uint8) * 255, mode="L")
 
 
+class QwenBackgroundFiller:
+    def __init__(self, config: RenderingConfig) -> None:
+        self._config = config
+        self._device = resolve_device(config.device)
+        self._pipeline = QwenImageInpaintPipeline.from_pretrained(
+                config.base_model_id, text_encoder=None, tokenizer=None, torch_dtype=torch.bfloat16)
+        self._pipeline.set_progress_bar_config(disable=True)
+        self._pipeline.transformer.to(self._device)
+        self._pipeline.vae.to(self._device)
+        self._pipeline.vae.enable_tiling()
+        LOGGER.info("background filler loaded: model=%s device=%s", config.base_model_id, self._device)
+
+    def fill(self, positive: EncodedPrompt, negative: EncodedPrompt, scene: numpy.ndarray, hole: numpy.ndarray,
+             seed: int) -> numpy.ndarray:
+        positive_on_device, negative_on_device = positive.on(self._device), negative.on(self._device)
+        filled = self._pipeline(
+                prompt_embeds=positive_on_device.embeds,
+                prompt_embeds_mask=positive_on_device.mask,
+                negative_prompt_embeds=negative_on_device.embeds,
+                negative_prompt_embeds_mask=negative_on_device.mask,
+                image=_to_rgb_image(scene),
+                mask_image=_to_mask_image(hole),
+                width=scene.shape[1],
+                height=scene.shape[0],
+                strength=self._config.fill_strength,
+                num_inference_steps=self._config.inference_steps,
+                true_cfg_scale=self._config.true_cfg_scale,
+                generator=torch.Generator(device=self._device).manual_seed(seed),
+        ).images[0]
+        return _to_bgr(filled)
+
+
 class QwenScenePainter:
     def __init__(self, config: RenderingConfig, characters: tuple[TrainedCharacter, ...]) -> None:
         self._config = config

@@ -51,13 +51,20 @@ def completed(people: tuple[DetectedPerson, ...], candidates: tuple[DetectedPers
     return tuple(completed_people)
 
 
-def in_foreground(people: tuple[DetectedPerson, ...], height_ratio: float,
-                  area_ratio: float) -> tuple[DetectedPerson, ...]:
+def nearness(people: tuple[DetectedPerson, ...], disparity: numpy.ndarray) -> tuple[float, ...]:
+    medians = tuple(float(numpy.median(disparity[person.mask])) for person in people)
+    nearest = max(medians, default=0.0)
+    return tuple(median / nearest if nearest > 0 else 1.0 for median in medians)
+
+
+def in_foreground(people: tuple[DetectedPerson, ...], closeness: tuple[float, ...], height_ratio: float,
+                  area_ratio: float, depth_ratio: float) -> tuple[DetectedPerson, ...]:
     if not people:
         return people
     tallest = max(person.box.height for person in people)
     largest = max(person.pixel_area for person in people)
     return tuple(
-            person for person in people
-            if person.box.height >= height_ratio * tallest or person.pixel_area >= area_ratio * largest
+            person for person, near in zip(people, closeness)
+            if near >= depth_ratio or person.box.height >= height_ratio * tallest
+            or person.pixel_area >= area_ratio * largest
     )

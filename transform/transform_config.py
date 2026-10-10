@@ -39,6 +39,8 @@ class SegmentationConfig:
     max_mask_growth: float
     foreground_height_ratio: float
     foreground_area_ratio: float
+    foreground_depth_ratio: float
+    depth_model_id: str
     device: str
 
     @classmethod
@@ -53,7 +55,11 @@ class SegmentationConfig:
                 foreground_height_ratio=config_provider.get_float(
                         "transform.segmentation.foreground_height_ratio", 0.5),
                 foreground_area_ratio=config_provider.get_float(
-                        "transform.segmentation.foreground_area_ratio", 0.35),
+                        "transform.segmentation.foreground_area_ratio", 0.12),
+                foreground_depth_ratio=config_provider.get_float(
+                        "transform.segmentation.foreground_depth_ratio", 0.2),
+                depth_model_id=config_provider.get_str(
+                        "transform.segmentation.depth_model_id", "depth-anything/Depth-Anything-V2-Large-hf"),
                 device=config_provider.get_str("transform.segmentation.device", "auto"),
         )
 
@@ -107,6 +113,12 @@ class RenderingConfig:
     free_top_ratio: float
     min_visible_fraction: float
     render_headroom_ratio: float
+    fill_pixels: int
+    fill_context_ratio: float
+    fill_grow_pixels: int
+    fill_strength: float
+    max_horizontal_stretch: float
+    min_visible_height: float
 
     @classmethod
     def from_config_provider(cls, config_provider: ConfigProvider) -> "RenderingConfig":
@@ -133,6 +145,12 @@ class RenderingConfig:
                 free_top_ratio=config_provider.get_float("transform.rendering.free_top_ratio", 0.45),
                 min_visible_fraction=config_provider.get_float("transform.rendering.min_visible_fraction", 0.4),
                 render_headroom_ratio=config_provider.get_float("transform.rendering.render_headroom_ratio", 0.1),
+                fill_pixels=config_provider.get_int("transform.rendering.fill_pixels", 1328),
+                fill_context_ratio=config_provider.get_float("transform.rendering.fill_context_ratio", 0.15),
+                fill_grow_pixels=config_provider.get_int("transform.rendering.fill_grow_pixels", 7),
+                fill_strength=config_provider.get_float("transform.rendering.fill_strength", 0.55),
+                max_horizontal_stretch=config_provider.get_float("transform.rendering.max_horizontal_stretch", 1.3),
+                min_visible_height=config_provider.get_float("transform.rendering.min_visible_height", 0.5),
         )
 
 

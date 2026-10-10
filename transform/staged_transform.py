@@ -27,7 +27,9 @@ from transform.person_describer import build_system_prompt, describe_person
 from transform.person_detector import PersonDetector
 from transform.person_eraser import dilated, people_mask
 from transform.person_models import PersonInstance
-from transform.qwen_painter import EncodedPrompt, QwenEmbeddedPainter, QwenPromptEncoder, QwenScenePainter
+from transform.background_fill import FILL_NEGATIVE_PROMPT, FILL_PROMPT, hole_to_fill, refilled
+from transform.qwen_painter import (EncodedPrompt, QwenBackgroundFiller, QwenEmbeddedPainter, QwenPromptEncoder,
+                                    QwenScenePainter)
 from transform.scene_inpainting import grown_around, inpaint_window, pasted_back, window_image, window_mask
 from transform.transform_config import (CharacterLoraConfig, DescriptionConfig, MatchingConfig, RenderingConfig,
                                         SegmentationConfig, TransformPaths)
@@ -212,7 +214,7 @@ def encode_stage(input_dir: Path, output_dir: Path, paths: TransformPaths, segme
     encoder = QwenPromptEncoder(rendering)
     LOGGER.info("prompt encoder on gpu: free_gb=%.1f", _free_gigabytes())
     encoded = {prompt: encoder.encode(prompt)
-               for prompt in (CHARACTER_NEGATIVE_PROMPT,)
+               for prompt in (CHARACTER_NEGATIVE_PROMPT, FILL_PROMPT, FILL_NEGATIVE_PROMPT)
                + tuple({prompt for task in tasks for prompt in (task.prompt, task.scene_prompt)})}
     torch.save(encoded, output_dir / PROMPTS_FILE_NAME)
     write_plan(output_dir / PLAN_FILE_NAME, tasks)
@@ -266,57 +268,69 @@ def _placed_characters(remover: BackgroundRemover, plate: numpy.ndarray, tasks: 
             continue
         toned = toned_into_scene(remover.cut_out(rendered), plate, task.box, rendering.scene_tone_strength)
         placed.append((task, within_silhouette(
-                placed_on_canvas(toned, task.box, plate.shape[:2]), _silhouette(output_dir, task, plate.shape[:2]),
+                placed_on_canvas(toned, task.box, plate.shape[:2], rendering.max_horizontal_stretch),
+                _silhouette(output_dir, task, plate.shape[:2]),
                 task.box, rendering.silhouette_margin_ratio, rendering.free_top_ratio)))
     return placed
 
 
 def _visible_enough(placed: list[tuple[PaintingTask, PlacedCharacter]], shape: tuple[int, int],
-                    min_fraction: float) -> list[tuple[PaintingTask, PlacedCharacter]]:
+                    min_fraction: float, min_height: float) -> list[tuple[PaintingTask, PlacedCharacter]]:
     occluders = numpy.zeros(shape, dtype=bool)
     kept = []
     for task, character in reversed(placed):
         fraction = character.visible_fraction(occluders)
-        if fraction >= min_fraction:
+        height = character.visible_height(occluders, task.box)
+        if fraction >= min_fraction and height >= min_height:
             kept.append((task, character))
             occluders |= character.covered
         else:
-            LOGGER.info("character dropped as a fragment: photo=%s person=%d visible=%.2f", task.photo_stem,
-                        task.person_index, fraction)
+            LOGGER.info("character dropped as a fragment: photo=%s person=%d visible=%.2f height=%.2f",
+                        task.photo_stem, task.person_index, fraction, height)
     return list(reversed(kept))
 
 
-def _composited_photo(remover: BackgroundRemover, inpainter: LamaInpainter, plate: numpy.ndarray,
-                      tasks: tuple[PaintingTask, ...], output_dir: Path, rendering: RenderingConfig) -> numpy.ndarray:
+def _composited_photo(remover: BackgroundRemover, filler: QwenBackgroundFiller, encoded: dict[str, EncodedPrompt],
+                      plate: numpy.ndarray, tasks: tuple[PaintingTask, ...], output_dir: Path,
+                      rendering: RenderingConfig) -> numpy.ndarray:
     erased = numpy.zeros(plate.shape[:2], dtype=bool)
     for task in tasks:
         erased |= dilated(_silhouette(output_dir, task, plate.shape[:2]), rendering.erase_dilation_ratio) > 0
     composited = plate
     covered_by_characters = numpy.zeros(plate.shape[:2], dtype=bool)
     for _, character in _visible_enough(_placed_characters(remover, plate, tasks, output_dir, rendering),
-                                        plate.shape[:2], rendering.min_visible_fraction):
+                                        plate.shape[:2], rendering.min_visible_fraction,
+                                        rendering.min_visible_height):
         composited = with_contact_shadow(pasted(composited, character), character.covered, rendering.shadow_darkness)
         covered_by_characters |= character.covered
-    residual = (erased & ~covered_by_characters).astype(numpy.uint8)
-    LOGGER.info("residual refilled: photo=%s erased_px=%d residual_px=%d", tasks[0].photo_stem, int(erased.sum()),
-                int(residual.sum()))
-    return with_people_removed(composited, render_plate(inpainter, composited, residual, rendering), residual,
-                               rendering.plate_feather_pixels)
+    hole = hole_to_fill(erased & ~covered_by_characters, covered_by_characters, rendering.fill_grow_pixels)
+    LOGGER.info("residual refilled: photo=%s erased_px=%d hole_px=%d", tasks[0].photo_stem, int(erased.sum()),
+                int(hole.sum()))
+    return refilled(filler, composited, hole, covered_by_characters, encoded, rendering, rendering.seed)
 
 
-def composite_stage(output_dir: Path, rendering: RenderingConfig, weights_dir: Path) -> int:
+def _fill_prompts(output_dir: Path) -> dict[str, EncodedPrompt]:
+    encoded: dict[str, EncodedPrompt] = torch.load(output_dir / PROMPTS_FILE_NAME, weights_only=False)
+    if FILL_PROMPT not in encoded or FILL_NEGATIVE_PROMPT not in encoded:
+        raise ValueError(f"{output_dir / PROMPTS_FILE_NAME} has no background fill prompts: rerun 'transform encode'")
+    return encoded
+
+
+def composite_stage(output_dir: Path, rendering: RenderingConfig) -> int:
     tasks_by_photo: dict[str, list[PaintingTask]] = {}
     for task in read_plan(output_dir / PLAN_FILE_NAME):
         tasks_by_photo.setdefault(task.photo_stem, []).append(task)
+    encoded = _fill_prompts(output_dir)
     remover = BackgroundRemover()
-    inpainter = LamaInpainter(weights_dir, rendering.device)
+    filler = QwenBackgroundFiller(rendering)
     finished = 0
     for photo_stem, tasks in tasks_by_photo.items():
         plate = cv2.imread(str(plate_path(output_dir, photo_stem)))
         if plate is None:
             LOGGER.warning("plate missing: photo=%s", photo_stem)
             continue
-        composited = _composited_photo(remover, inpainter, plate, tuple(tasks), output_dir, rendering)
+        composited = _composited_photo(remover, filler, encoded, plate, tuple(tasks), output_dir, rendering)
+        torch.cuda.empty_cache()
         cv2.imwrite(str(output_dir / f"{photo_stem}.png"), composited)
         finished += 1
         LOGGER.info("photo finished: photo=%s people=%d", photo_stem, len(tasks))
