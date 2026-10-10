@@ -140,7 +140,7 @@ lora_path = "data/loras/tuvvel_v1/bombifikator_tuvvel_lora_v1_000001400.safetens
 [transform.characters.faraon-onanhutep]
 token = "brummok"
 lora_path = "data/loras/brummok_v1/bombifikator_brummok_lora_v1_000001400.safetensors"
-appearance = "gold and blue striped pharaoh nemes headdress, glowing red eyes"
+appearance = "gold and blue striped nemes headdress, glowing red eyes"
 
 [transform.characters.sultan-kosmitow]
 token = "iskaren"
