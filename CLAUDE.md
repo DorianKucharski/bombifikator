@@ -17,7 +17,19 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 - Materiału źródłowego nie ma lokalnie, wszystko trzeba pozyskać z sieci.
 - Kwestia prawna spisana w `LICENSE`: kod MIT, dane i wagi nie są dystrybuowane, użytek prywatny.
 
-## Stan na 2026-10-10 późnym wieczorem, tu wracamy
+## Wtapianie i decyzja o stylu, 2026-10-10 w nocy, tu wracamy
+
+**Dorian zdecydował: postacie zostają płaskie jak w serialu.** Nie przerabiamy LoRA na 3D ani na światłocień.
+Etap `transform scene` zmienił rolę: startuje z gotowego kompozytu, a nie z płyty, i przemalowuje każdą postać
+z jej LoRA w obrębie tego, co faktycznie narysowano (`masks/<foto>_person<n>_drawn.png`, zapisywane przez
+`composite`), poszerzonego o `scene_mask_dilation_ratio` (0,03). `scene_strength` 0,45: wygładza krawędzie
+i usuwa proste cięcia, nie zmienia stylu. 0,6 zaczyna krzywić twarze, 0,75 rozbija postacie częściowo
+zasłonięte. Porównanie w `data/output/blend_v1/scenes_*`. `min_visible_fraction` spadło na 0,2, żeby
+w kasynie weszła osoba za Sułtanem, ale wychodzi z niej tylko skrawek hełmu zza turbanu.
+Następny krok to proporcje: postać dopasowana do wysokości osoby ma głowę dużo większą niż ludzka
+(Sułtan), więc zasłania sąsiadów. Trzeba skalować tak, żeby głowa postaci odpowiadała głowie człowieka.
+
+## Stan na 2026-10-10 późnym wieczorem
 
 Druga runda po uwagach Doriana („w barze zamienieni tylko dwaj, a powinni wszyscy przy stole; w kasynie źle
 wycięte tło”). Wynik w `data/output/quad_v10`, przebiegi pośrednie `quad_v6` do `quad_v9`, prototyp
