@@ -5,7 +5,7 @@ import unittest
 import numpy
 
 from sharedkernel.utils.geometry import BoundingBox
-from transform.person_selection import DetectedPerson, completed, in_foreground
+from transform.person_selection import DetectedPerson, completed, in_foreground, nearness
 
 
 def _person(top: int, bottom: int, left: int, right: int, confidence: float = 0.9) -> DetectedPerson:
@@ -44,21 +44,38 @@ class TestCompleted(unittest.TestCase):
 
 class TestInForeground(unittest.TestCase):
 
-    def test_people_much_shorter_than_the_tallest_are_dropped(self) -> None:
+    @staticmethod
+    def _foreground(people: tuple[DetectedPerson, ...], closeness: tuple[float, ...]) -> tuple[DetectedPerson, ...]:
+        return in_foreground(people, closeness, height_ratio=0.5, area_ratio=0.35, depth_ratio=0.2)
+
+    def test_small_far_people_are_dropped(self) -> None:
         near, far = _person(0, 100, 0, 30), _person(60, 90, 50, 60)
-        self.assertEqual((near,), in_foreground((near, far), height_ratio=0.5, area_ratio=0.35))
+        self.assertEqual((near,), self._foreground((near, far), (1.0, 0.1)))
 
     def test_people_of_similar_height_are_kept(self) -> None:
         left, right = _person(0, 100, 0, 30), _person(30, 100, 50, 80)
-        self.assertEqual((left, right), in_foreground((left, right), height_ratio=0.5, area_ratio=0.35))
+        self.assertEqual((left, right), self._foreground((left, right), (1.0, 0.1)))
 
     def test_a_short_but_large_person_seen_from_above_is_kept(self) -> None:
         standing, from_above = _person(0, 100, 0, 20), _person(60, 100, 30, 100)
-        self.assertEqual((standing, from_above),
-                         in_foreground((standing, from_above), height_ratio=0.5, area_ratio=0.35))
+        self.assertEqual((standing, from_above), self._foreground((standing, from_above), (1.0, 0.1)))
+
+    def test_a_small_person_close_to_the_camera_is_kept(self) -> None:
+        near, leaning = _person(0, 100, 0, 30), _person(60, 80, 50, 60)
+        self.assertEqual((near, leaning), self._foreground((near, leaning), (1.0, 0.4)))
 
     def test_no_people_stay_no_people(self) -> None:
-        self.assertEqual((), in_foreground((), height_ratio=0.5, area_ratio=0.35))
+        self.assertEqual((), self._foreground((), ()))
+
+
+class TestNearness(unittest.TestCase):
+
+    def test_nearness_is_relative_to_the_closest_person(self) -> None:
+        near, far = _person(0, 50, 0, 50), _person(50, 100, 50, 100)
+        disparity = numpy.zeros((100, 100), dtype=numpy.float32)
+        disparity[:50, :50] = 400.0
+        disparity[50:, 50:] = 100.0
+        self.assertEqual((1.0, 0.25), nearness((near, far), disparity))
 
 
 if __name__ == "__main__":

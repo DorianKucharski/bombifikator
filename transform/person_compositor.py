@@ -43,13 +43,23 @@ class PlacedCharacter:
     def covered(self) -> numpy.ndarray:
         return self.canvas[:, :, _ALPHA_CHANNEL] > _OPAQUE_THRESHOLD
 
+    def visible_height(self, occluders: numpy.ndarray, box: BoundingBox) -> float:
+        rows = numpy.nonzero((self.covered & ~occluders).any(axis=1))[0]
+        return float(rows.max() - rows.min() + 1) / box.height if rows.size and box.height else 0.0
+
     def visible_fraction(self, occluders: numpy.ndarray) -> float:
         return float((self.covered & ~occluders).sum()) / self.drawn_pixels if self.drawn_pixels else 0.0
 
 
-def placed_on_canvas(character: numpy.ndarray, box: BoundingBox, shape: tuple[int, int]) -> PlacedCharacter:
+def widened(width: int, box_width: int, max_stretch: float) -> int:
+    return max(width, min(box_width, int(round(width * max_stretch))))
+
+
+def placed_on_canvas(character: numpy.ndarray, box: BoundingBox, shape: tuple[int, int],
+                     max_stretch: float = 1.0) -> PlacedCharacter:
     trimmed = crop_to_alpha(largest_component_only(character))
     width, height = height_matched(box, trimmed.shape[1], trimmed.shape[0])
+    width = widened(width, box.width, max_stretch)
     resized = cv2.resize(trimmed, (width, height), interpolation=cv2.INTER_AREA)
     drawn_pixels = int((resized[:, :, _ALPHA_CHANNEL] > _OPAQUE_THRESHOLD).sum())
     left, top = box.left + (box.width - width) // 2, box.top

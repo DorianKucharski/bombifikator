@@ -7,7 +7,7 @@ import numpy
 from sharedkernel.utils.geometry import BoundingBox
 from transform.character_prompt import build_character_prompt, shows_whole_figure
 from transform.person_compositor import (crop_to_alpha, height_matched, largest_component_only,
-                                          paste_character, placed_on_canvas)
+                                          paste_character, placed_on_canvas, widened)
 from transform.person_eraser import dilated
 from transform.render_size import render_size
 from codex.character_models import AgeGroup, PersonDescription, Sex
@@ -45,6 +45,15 @@ class TestPersonCompositor(unittest.TestCase):
 
     def test_character_takes_the_height_of_the_box(self) -> None:
         self.assertEqual((100, 200), height_matched(BoundingBox(0, 0, 100, 200), 200, 400))
+
+    def test_narrow_character_is_widened_up_to_the_stretch_limit(self) -> None:
+        self.assertEqual(130, widened(100, 200, 1.3))
+
+    def test_widening_never_passes_the_box(self) -> None:
+        self.assertEqual(110, widened(100, 110, 1.3))
+
+    def test_character_wider_than_the_box_is_not_squeezed(self) -> None:
+        self.assertEqual(300, widened(300, 200, 1.3))
 
     def test_wider_character_keeps_its_proportions_at_the_box_height(self) -> None:
         self.assertEqual((400, 200), height_matched(BoundingBox(0, 0, 100, 200), 400, 200))
@@ -88,6 +97,12 @@ class TestPersonCompositor(unittest.TestCase):
         occluders = numpy.zeros((200, 200), dtype=bool)
         occluders[50:125, :] = True
         self.assertAlmostEqual(0.25, placed.visible_fraction(occluders), places=2)
+
+    def test_visible_height_spans_the_unhidden_rows(self) -> None:
+        placed = placed_on_canvas(_opaque_character(100, 50), BoundingBox(50, 50, 100, 150), (200, 200))
+        occluders = numpy.zeros((200, 200), dtype=bool)
+        occluders[90:, :] = True
+        self.assertAlmostEqual(0.4, placed.visible_height(occluders, BoundingBox(50, 50, 100, 150)), places=2)
 
     def test_character_crossing_the_photo_edge_is_clipped_not_shifted(self) -> None:
         photo = numpy.zeros((200, 200, 3), dtype=numpy.uint8)

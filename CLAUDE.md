@@ -17,7 +17,32 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 - Materiału źródłowego nie ma lokalnie, wszystko trzeba pozyskać z sieci.
 - Kwestia prawna spisana w `LICENSE`: kod MIT, dane i wagi nie są dystrybuowane, użytek prywatny.
 
-## Stan na 2026-10-10 wieczorem, tu wracamy
+## Stan na 2026-10-10 późnym wieczorem, tu wracamy
+
+Druga runda po uwagach Doriana („w barze zamienieni tylko dwaj, a powinni wszyscy przy stole; w kasynie źle
+wycięte tło”). Wynik w `data/output/quad_v10`, przebiegi pośrednie `quad_v6` do `quad_v9`, prototyp
+wypełniania w `data/output/fill_proto`.
+
+- **Pierwszy plan z głębi.** `transform/depth_estimator.py` (Depth-Anything-V2-Large) daje mapę dysparycji,
+  `nearness` liczy medianę dysparycji pod maską osoby względem najbliższej. Osoba wchodzi, jeśli
+  `nearness >= foreground_depth_ratio` (0,2) albo spełnia stare kryteria wysokości lub powierzchni
+  (`foreground_area_ratio` spadło na 0,12). Bar: 7 z 13, wszyscy przy stole, dalsze stoliki zostają.
+  Sama wysokość prostokąta to zły sygnał, bo siedzący przy stole mają niskie prostokąty.
+- **Wypełnianie resztek Qwenem zamiast LaMa.** `QwenBackgroundFiller` (inpainting Qwen-Image bez LoRA)
+  maluje w oknie wokół resztki z promptem „realistic photograph of the room behind” i negatywem na ludzi
+  i rysunki. Przy `fill_strength` 1,0 wymyśla nowe pokoje (drzwi, korytarze), 0,85 dorysowuje kanapy
+  i ludzi w niebieskim, 0,55 trzyma się płyty LaMa i tylko ją wyostrza. Postaci nie rusza, bo wynik jest
+  maskowany zakryciem. Prompty wypełniania koduje etap `encode`, stare katalogi przebiegów trzeba
+  przekodować.
+- **Postać poszerzana do 1,3 raza** (`max_horizontal_stretch`), żeby wąskie popiersie zakryło szerszego
+  człowieka.
+- **Strzępy postaci** odpadają, gdy widać mniej niż `min_visible_fraction` (0,35) albo widoczna część
+  sięga mniej niż `min_visible_height` (0,5) wysokości osoby. To drugie usuwa latające głowy.
+- **Co zostaje:** cięcia na bokach tam, gdzie postać dotyka krawędzi sylwetki; Bomba po prawej w barze
+  ma na brzuchu szarą łatę z renderu; postacie dalej są płaskie, bez dopasowania światła; LoRA niczego
+  w tej rundzie nie przetrenowano, problemy były w kompozycji, nie w tożsamości.
+
+## Stan na 2026-10-10 wieczorem
 
 **Kompozyt przebudowany po uwagach Doriana: szara maź wokół postaci, resztki prawdziwych ludzi, dorysowane
 meble i słabe postacie na dalszych planach.** Wynik w `data/output/quad_v5`, etapy pośrednie w `quad_v2`
