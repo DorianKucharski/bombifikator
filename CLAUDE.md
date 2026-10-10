@@ -54,9 +54,14 @@ Prawdziwy Admirał Borubar nie jest znaleziony, pozostałe klastry z jego etykie
 409) są niesprawdzone. **Zasada: przed każdym treningiem nowej postaci pokaż Dorianowi arkusz kadrów
 i czekaj na potwierdzenie, kto to jest.** Etykieter Claude'a myli się na postaciach drugoplanowych.
 
-**Sułtan bez hełmu jest wycinany od nowa** z klatek klastrów 255 i 270 (`data/references/sultan_frames`,
-`wanted.txt`), do `data/references/cards_sultan_raw/sultan-kosmitow` na podzie. Arkusz kandydatów
-trafia do `data/training/curation/sultan-kosmitow-bez-helmu.jpg`, trening dopiero po akceptacji.
+**Czwarta postać: Sułtan bez hełmu, token `iskaren`, krok 1200**, `data/loras/iskaren_v1`. Kadry wycięte
+od nowa z klatek klastrów 255 i 270 (`data/references/sultan_frames`, `wanted.txt`) do
+`data/references/cards_sultan_raw/sultan-kosmitow`, arkusz 76 kandydatów w
+`data/training/curation/sultan-kosmitow-bez-helmu.jpg`, wybrane 20 w `iskaren-zbior.jpg`, zatwierdzone
+przez Doriana. Materiał to same zbliżenia do torsu, z resztkami tła (sztaluga, fotel, żółte pasy).
+Sztaluga ani fotel nie przeszły do próbek, ale ciało model wymyśla, a kolor turbanu pływa: na 1200 biały
+albo czerwony, od 1400 żółty na każdej próbce, na 1600 strój głowy się rozpada. Zbiór jest w
+`/root/training/single_iskaren_clean` na podzie, lista w `single_iskaren_kept.txt` obok.
 `/root/prune_runs.sh` po każdym przebiegu kasuje wszystko poza krokami 1200, 1400, 1600, bo dysk ma 130 GB,
 a ai-toolkit trzyma własną kopię modelu obok `/root/hf`.
 
@@ -511,7 +516,7 @@ Git: repozytorium zainicjowane, ZERO commitów. Nic nie commitowałem, bo użytk
 
 ## Kolejne kroki, w tej kolejności
 
-1. Skurować Sułtana bez hełmu z arkusza `sultan-kosmitow-bez-helmu.jpg`, pokazać Dorianowi, wytrenować `iskaren`.
+1. Przepuścić `duo_probe` z czterema postaciami i sprawdzić, czy Faraon i Sułtan bronią się na zdjęciach.
 2. Odciąć dorysowane rekwizyty i wtopić naklejkę: etap `scene` na kompozycie przy niskim `scene_strength`.
    `largest_component_only` nie wystarcza, bo stolik styka się z postacią i tworzy jedną składową alfy.
    Trzy drogi zamknięte, opis w stanie z 9 września.

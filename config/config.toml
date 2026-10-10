@@ -141,6 +141,10 @@ lora_path = "data/loras/tuvvel_v1/bombifikator_tuvvel_lora_v1_000001400.safetens
 token = "brummok"
 lora_path = "data/loras/brummok_v1/bombifikator_brummok_lora_v1_000001400.safetensors"
 
+[transform.characters.sultan-kosmitow]
+token = "iskaren"
+lora_path = "data/loras/iskaren_v1/bombifikator_iskaren_lora_v1_000001200.safetensors"
+
 [training]
 tokens_path = "data/training/tokens.toml"
 dataset_dir = "data/training/identity"
