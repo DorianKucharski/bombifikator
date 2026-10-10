@@ -79,6 +79,10 @@ def mask_path(output_dir: Path, photo_stem: str, person_index: int) -> Path:
     return output_dir / MASKS_DIR_NAME / f"{photo_stem}_person{person_index}.png"
 
 
+def drawn_path(output_dir: Path, task: PaintingTask) -> Path:
+    return output_dir / MASKS_DIR_NAME / f"{task.photo_stem}_person{task.person_index}_drawn.png"
+
+
 def scene_path(output_dir: Path, photo_stem: str) -> Path:
     return output_dir / SCENES_DIR_NAME / f"{photo_stem}.png"
 
@@ -298,11 +302,12 @@ def _composited_photo(remover: BackgroundRemover, filler: QwenBackgroundFiller, 
         erased |= dilated(_silhouette(output_dir, task, plate.shape[:2]), rendering.erase_dilation_ratio) > 0
     composited = plate
     covered_by_characters = numpy.zeros(plate.shape[:2], dtype=bool)
-    for _, character in _visible_enough(_placed_characters(remover, plate, tasks, output_dir, rendering),
-                                        plate.shape[:2], rendering.min_visible_fraction,
-                                        rendering.min_visible_height):
+    for task, character in _visible_enough(_placed_characters(remover, plate, tasks, output_dir, rendering),
+                                           plate.shape[:2], rendering.min_visible_fraction,
+                                           rendering.min_visible_height):
         composited = with_contact_shadow(pasted(composited, character), character.covered, rendering.shadow_darkness)
         covered_by_characters |= character.covered
+        cv2.imwrite(str(drawn_path(output_dir, task)), character.covered.astype(numpy.uint8) * 255)
     hole = hole_to_fill(erased & ~covered_by_characters, covered_by_characters, rendering.fill_grow_pixels)
     LOGGER.info("residual refilled: photo=%s erased_px=%d hole_px=%d", tasks[0].photo_stem, int(erased.sum()),
                 int(hole.sum()))
@@ -337,19 +342,18 @@ def composite_stage(output_dir: Path, rendering: RenderingConfig) -> int:
     return finished
 
 
-def _person_mask(output_dir: Path, task: PaintingTask, rendering: RenderingConfig) -> numpy.ndarray | None:
-    mask = cv2.imread(str(mask_path(output_dir, task.photo_stem, task.person_index)), cv2.IMREAD_GRAYSCALE)
-    if mask is None:
-        LOGGER.warning("mask missing: photo=%s person=%d", task.photo_stem, task.person_index)
+def _blend_mask(output_dir: Path, task: PaintingTask, rendering: RenderingConfig) -> numpy.ndarray | None:
+    drawn = cv2.imread(str(drawn_path(output_dir, task)), cv2.IMREAD_GRAYSCALE)
+    if drawn is None or not drawn.any():
         return None
-    return grown_around(mask, task.box, rendering.scene_mask_dilation_ratio)
+    return grown_around(drawn > 0, task.box, rendering.scene_mask_dilation_ratio)
 
 
-def _painted_scene(painter: QwenScenePainter, plate: numpy.ndarray, tasks: tuple[PaintingTask, ...],
+def _painted_scene(painter: QwenScenePainter, composite: numpy.ndarray, tasks: tuple[PaintingTask, ...],
                    encoded: dict[str, EncodedPrompt], output_dir: Path, rendering: RenderingConfig) -> numpy.ndarray:
-    canvas = plate
+    canvas = composite
     for task in tasks:
-        mask = _person_mask(output_dir, task, rendering)
+        mask = _blend_mask(output_dir, task, rendering)
         if mask is None:
             continue
         window = inpaint_window(task.box, canvas.shape, rendering.scene_context_ratio, rendering.render_pixels)
@@ -377,14 +381,14 @@ def scene_stage(output_dir: Path, loras: CharacterLoraConfig, rendering: Renderi
         if scene_path(output_dir, photo_stem).is_file():
             LOGGER.info("scene reused: photo=%s", photo_stem)
             continue
-        plate = cv2.imread(str(plate_path(output_dir, photo_stem)))
-        if plate is None:
-            LOGGER.warning("plate missing: photo=%s", photo_stem)
+        composite = cv2.imread(str(output_dir / f"{photo_stem}.png"))
+        if composite is None:
+            LOGGER.warning("composite missing, run 'transform composite' first: photo=%s", photo_stem)
             continue
         if painter is None:
             painter = QwenScenePainter(rendering, loras.restricted_to(
                     frozenset(task.slug for task in tasks)).characters)
-        scene = _painted_scene(painter, plate, tuple(photo_tasks), encoded, output_dir, rendering)
+        scene = _painted_scene(painter, composite, tuple(photo_tasks), encoded, output_dir, rendering)
         cv2.imwrite(str(scene_path(output_dir, photo_stem)), scene)
         finished += 1
         LOGGER.info("scene finished: photo=%s people=%d", photo_stem, len(photo_tasks))

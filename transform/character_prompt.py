@@ -21,7 +21,8 @@ def build_character_prompt(description: PersonDescription, subject: str, whole_f
             f"{framing}, {HEADROOM_PHRASE}, empty hands, no props, no scenery, {STYLE_PHRASE}")
 
 
-SCENE_STYLE_PHRASE = "flat cel shaded cartoon character with heavy black outlines"
+SCENE_STYLE_PHRASE = ("cartoon character with black outlines standing inside a real photograph, lit by the "
+                      "light of the room, soft shading and natural shadows, colours matching the photo")
 
 
 def build_scene_prompt(description: PersonDescription, subject: str) -> str:
