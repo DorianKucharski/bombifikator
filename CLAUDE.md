@@ -40,11 +40,24 @@ którego nie zajmie postać, a postać się rozpływa. Wynik w `data/output/duo_
 naklejkowy w tym samym katalogu jest wyraźnie lepszy. Następna próba: ten sam etap, ale startowy obraz
 to gotowy kompozyt i `scene_strength` ok. 0,4-0,5, żeby model wtapiał naklejkę, a nie malował od zera.
 
-**Nowe zbiory po kuracji**, po 19 kadrów: `data/training/single_vothrek_clean` (Admirał Borubar),
-`single_brummok_clean` (Faraon, tylko szkieletowy robot z nemesem i czerwonymi oczami, wersja z czarną
-twarzą i niebieski mech odpadły), `single_iskaren_clean` (Sultan). Lista w `kept_from_cards.txt`.
-Na podzie idzie kolejka trzech treningów (`/root/train_queue.sh`, log `/root/logs/train_queue.log`),
-a `/root/prune_runs.sh` po każdym przebiegu kasuje wszystko poza krokami 1200, 1400, 1600, bo dysk ma 130 GB,
+**Trzecia postać: Faraon, token `brummok`, krok 1400**, `data/loras/brummok_v1`. Zbiór
+`single_brummok_clean`, 19 kadrów, tylko szkieletowy robot z nemesem i czerwonymi oczami (wersja z czarną
+twarzą i niebieski mech odpadły). 1200 jest kanciasty, 1600 zaczyna mazać tułów, 1400 trzyma nemes w paski.
+
+**Etykiety klastrów kłamały i dwa treningi poszły w kosz.** Karty `admiral-maurycjusz-borubar` przedstawiały
+Sułtana Kosmitów w hełmie z rogami, więc `vothrek` (`data/loras/vothrek_v1`) to Sułtan w hełmie, nie admirał,
+i nie jest używany. Karty `sultan-kosmitow` przedstawiały nieznaną postać w czarnym turbanie (klastry 179
+i 441, teraz `UNKNOWN`), więc `iskaren` w tej wersji nie był trenowany. Dorian potwierdził: Sułtan bez hełmu
+to klastry 255 i 270 (biały turban z różowym klejnotem, czerwone rogi, brązowa twarz), Sułtan w hełmie
+to 293. Poprawki są w `labels.toml` z adnotacją, kopia przed nimi w `labels_before_sultan_fix.toml`.
+Prawdziwy Admirał Borubar nie jest znaleziony, pozostałe klastry z jego etykietą (175, 186, 287, 348, 350,
+409) są niesprawdzone. **Zasada: przed każdym treningiem nowej postaci pokaż Dorianowi arkusz kadrów
+i czekaj na potwierdzenie, kto to jest.** Etykieter Claude'a myli się na postaciach drugoplanowych.
+
+**Sułtan bez hełmu jest wycinany od nowa** z klatek klastrów 255 i 270 (`data/references/sultan_frames`,
+`wanted.txt`), do `data/references/cards_sultan_raw/sultan-kosmitow` na podzie. Arkusz kandydatów
+trafia do `data/training/curation/sultan-kosmitow-bez-helmu.jpg`, trening dopiero po akceptacji.
+`/root/prune_runs.sh` po każdym przebiegu kasuje wszystko poza krokami 1200, 1400, 1600, bo dysk ma 130 GB,
 a ai-toolkit trzyma własną kopię modelu obok `/root/hf`.
 
 **Pod i środowisko lokalne.** Pod `69.8.146.165:11506`, alias `runpod` w `~/.ssh/config` w WSL, klucz
@@ -498,7 +511,7 @@ Git: repozytorium zainicjowane, ZERO commitów. Nic nie commitowałem, bo użytk
 
 ## Kolejne kroki, w tej kolejności
 
-1. Ocenić próbki `vothrek`, `brummok` i `iskaren`, wybrać krok, dopisać postacie do `transform.characters`.
+1. Skurować Sułtana bez hełmu z arkusza `sultan-kosmitow-bez-helmu.jpg`, pokazać Dorianowi, wytrenować `iskaren`.
 2. Odciąć dorysowane rekwizyty i wtopić naklejkę: etap `scene` na kompozycie przy niskim `scene_strength`.
    `largest_component_only` nie wystarcza, bo stolik styka się z postacią i tworzy jedną składową alfy.
    Trzy drogi zamknięte, opis w stanie z 9 września.
