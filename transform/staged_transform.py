@@ -147,14 +147,14 @@ def _painting_task(plan: _PhotoPlan, person: PersonInstance, characters: dict[st
                        person.person_index, ", ".join(plan.choices[person.person_index]))
         return None
     LOGGER.info("character assigned: photo=%s person=%d slug=%s", plan.image_path.name, person.person_index, slug)
-    token = loras.by_slug()[slug].token
+    subject = loras.by_slug()[slug].subject
     return PaintingTask(
             photo_stem=plan.image_path.stem,
             person_index=person.person_index,
             slug=slug,
             box=person.box,
-            prompt=build_character_prompt(description, token),
-            scene_prompt=build_scene_prompt(description, token),
+            prompt=build_character_prompt(description, subject),
+            scene_prompt=build_scene_prompt(description, subject),
     )
 
 

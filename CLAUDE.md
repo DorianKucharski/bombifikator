@@ -44,6 +44,16 @@ to gotowy kompozyt i `scene_strength` ok. 0,4-0,5, żeby model wtapiał naklejk�
 `single_brummok_clean`, 19 kadrów, tylko szkieletowy robot z nemesem i czerwonymi oczami (wersja z czarną
 twarzą i niebieski mech odpadły). 1200 jest kanciasty, 1600 zaczyna mazać tułów, 1400 trzyma nemes w paski.
 
+**Faraon gubił nemes na zdjęciach, dopisek w prompcie to naprawił.** Próbki treningowe są frontalne,
+a osoby przypisane Faraonowi stały bokiem, więc w `quad_probe` wychodził szary szkieletowy robot bez
+nakrycia głowy. `[transform.characters.<slug>]` przyjmuje teraz opcjonalne `appearance`, które
+`TrainedCharacter.subject` wstawia zaraz po tokenie, w obu promptach (render i scena). Dla Faraona to
+`gold and blue striped pharaoh nemes headdress, glowing red eyes`. W `data/output/quad_nemes` nemes jest na
+trzech renderach z trzech, dwa zostały szkieletowym robotem, a jeden (duża postać na pierwszym planie
+w barze) zszedł w generycznego złotego faraona z ludzką twarzą. Jeśli to się powtarza, wyrzuć z dopisku
+słowo `pharaoh`. W treningu opis wyglądu w podpisie szkodził tokenowi (v4), przy inferencji to inna sprawa:
+LoRA już jest, a dopisek tylko ją dociąga.
+
 **Etykiety klastrów kłamały i dwa treningi poszły w kosz.** Karty `admiral-maurycjusz-borubar` przedstawiały
 Sułtana Kosmitów w hełmie z rogami, więc `vothrek` (`data/loras/vothrek_v1`) to Sułtan w hełmie, nie admirał,
 i nie jest używany. Karty `sultan-kosmitow` przedstawiały nieznaną postać w czarnym turbanie (klastry 179
@@ -516,7 +526,8 @@ Git: repozytorium zainicjowane, ZERO commitów. Nic nie commitowałem, bo użytk
 
 ## Kolejne kroki, w tej kolejności
 
-1. Przepuścić `duo_probe` z czterema postaciami i sprawdzić, czy Faraon i Sułtan bronią się na zdjęciach.
+1. Sułtan z `quad_probe` trzyma turban, rogi, klejnot i oczy, ciało wymyśla. Faraon trzyma się dzięki
+   `appearance`. Ewentualnie dołożyć Faraonowi kadry z boku i przetrenować, jeśli dopisek okaże się za słaby.
 2. Odciąć dorysowane rekwizyty i wtopić naklejkę: etap `scene` na kompozycie przy niskim `scene_strength`.
    `largest_component_only` nie wystarcza, bo stolik styka się z postacią i tworzy jedną składową alfy.
    Trzy drogi zamknięte, opis w stanie z 9 września.

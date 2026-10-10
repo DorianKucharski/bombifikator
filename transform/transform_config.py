@@ -117,12 +117,18 @@ class TrainedCharacter:
     slug: str
     token: str
     lora_path: Path
+    appearance: str = ""
+
+    @property
+    def subject(self) -> str:
+        return f"{self.token}, {self.appearance}" if self.appearance else self.token
 
 
 def _trained_character(slug: str, entry: Any) -> TrainedCharacter:
     if not isinstance(entry, dict) or "token" not in entry or "lora_path" not in entry:
         raise ValueError(f"character '{slug}' in transform.characters needs both 'token' and 'lora_path'")
-    return TrainedCharacter(slug=slug, token=str(entry["token"]), lora_path=Path(str(entry["lora_path"])))
+    return TrainedCharacter(slug=slug, token=str(entry["token"]), lora_path=Path(str(entry["lora_path"])),
+                            appearance=str(entry.get("appearance", "")).strip())
 
 
 @dataclass(frozen=True)
