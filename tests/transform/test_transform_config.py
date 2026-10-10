@@ -27,6 +27,11 @@ lora_path = "data/loras/klombu.safetensors"
 [transform.characters.chorazy-torpeda]
 token = "tuvvel"
 lora_path = "data/loras/tuvvel.safetensors"
+
+[transform.characters.faraon-onanhutep]
+token = "brummok"
+lora_path = "data/loras/brummok.safetensors"
+appearance = "gold and blue striped nemes headdress"
 """
 
 _CHARACTER_WITHOUT_LORA_CONFIG = """
@@ -89,6 +94,15 @@ class TestTransformConfig(unittest.TestCase):
                 loras.by_slug()["chorazy-torpeda"],
         )
         self.assertEqual("klombu", loras.by_slug()["tytus-bomba"].token)
+
+    def test_subject_is_the_bare_token_without_an_appearance(self) -> None:
+        loras = CharacterLoraConfig.from_config_provider(self._provider(_CHARACTERS_CONFIG))
+        self.assertEqual("klombu", loras.by_slug()["tytus-bomba"].subject)
+
+    def test_subject_follows_the_token_with_the_appearance(self) -> None:
+        loras = CharacterLoraConfig.from_config_provider(self._provider(_CHARACTERS_CONFIG))
+        self.assertEqual("brummok, gold and blue striped nemes headdress",
+                         loras.by_slug()["faraon-onanhutep"].subject)
 
     def test_trained_characters_can_be_narrowed_to_the_planned_ones(self) -> None:
         loras = CharacterLoraConfig.from_config_provider(self._provider(_CHARACTERS_CONFIG))
