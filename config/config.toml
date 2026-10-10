@@ -118,7 +118,6 @@ allow_thin_coverage = true
 
 [transform.rendering]
 base_model_id = "Qwen/Qwen-Image"
-lora_path = "data/loras/klombu_v1/bombifikator_klombu_lora_v1_000001400.safetensors"
 device = "auto"
 inference_steps = 40
 true_cfg_scale = 4.0
@@ -129,6 +128,14 @@ plate_pixels = 2048
 plate_feather_pixels = 25
 scene_tone_strength = 0.35
 shadow_darkness = 0.35
+
+[transform.characters.tytus-bomba]
+token = "klombu"
+lora_path = "data/loras/klombu_v1/bombifikator_klombu_lora_v1_000001400.safetensors"
+
+[transform.characters.chorazy-torpeda]
+token = "tuvvel"
+lora_path = "data/loras/tuvvel_v1/bombifikator_tuvvel_lora_v1_000001400.safetensors"
 
 [training]
 tokens_path = "data/training/tokens.toml"

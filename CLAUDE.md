@@ -17,7 +17,42 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 - Materiału źródłowego nie ma lokalnie, wszystko trzeba pozyskać z sieci.
 - Kwestia prawna spisana w `LICENSE`: kod MIT, dane i wagi nie są dystrybuowane, użytek prywatny.
 
-## Stan na 2026-09-10, tu wracamy
+## Stan na 2026-10-10, tu wracamy
+
+**LoRA przełącza się per osoba.** Pojedyncze `transform.rendering.lora_path` zniknęło, zamiast niego
+jest tabela `[transform.characters.<slug>]` z `token` i `lora_path`. Katalog w system promptcie describera
+zawiera tylko postacie z tej tabeli, `best_choice` bierze pierwszy wybór zgodny płcią, a gdy żaden nie pasuje,
+pierwszy wytrenowany (obie obecne postacie są w kodeksie `MALE`, więc inaczej kobiety by wypadały).
+Postacie mogą się powtarzać na jednym zdjęciu, `assign_without_repeats` tu nie działa. Malarz ładuje transformer
+raz, wszystkie LoRA jako nazwane adaptery (nazwa to token) i przełącza `set_adapters`. Sprawdzone
+w `data/output/duo_probe`: na jednym zdjęciu stoją obok siebie Torpeda i Bomba. `transform encode`
+przyjmuje `--character SLUG`, żeby wymusić jedną postać, `--token` i `paint --lora` zniknęły.
+Claude wybrał Torpedę dla 2 z 34 osób, przy dwóch postaciach to uczciwy ranking, nie błąd.
+
+**Wyciek pamięci w enkoderze promptów.** `encode_prompt` liczył się z gradientem, `embeds.cpu()` trzymał graf
+na GPU i każdy prompt zjadał ok. 0,5 GB. Przy 34 promptach się mieściło, przy 68 kończyło się assertem NVML.
+`QwenPromptEncoder.encode` ma teraz `torch.inference_mode()`.
+
+**Malowanie w scenę inpaintingiem przegrało.** Etap `transform scene` (`QwenScenePainter`,
+`transform/scene_inpainting.py`) maluje postać `QwenImageInpaintPipeline` w płytę, w oknie wokół osoby,
+w obrębie jej maski. Przy `scene_strength` 1.0 LoRA uczona na białym tle zalewa bielą każdy kawałek maski,
+którego nie zajmie postać, a postać się rozpływa. Wynik w `data/output/duo_probe/scenes`, kompozyt
+naklejkowy w tym samym katalogu jest wyraźnie lepszy. Następna próba: ten sam etap, ale startowy obraz
+to gotowy kompozyt i `scene_strength` ok. 0,4-0,5, żeby model wtapiał naklejkę, a nie malował od zera.
+
+**Nowe zbiory po kuracji**, po 19 kadrów: `data/training/single_vothrek_clean` (Admirał Borubar),
+`single_brummok_clean` (Faraon, tylko szkieletowy robot z nemesem i czerwonymi oczami, wersja z czarną
+twarzą i niebieski mech odpadły), `single_iskaren_clean` (Sultan). Lista w `kept_from_cards.txt`.
+Na podzie idzie kolejka trzech treningów (`/root/train_queue.sh`, log `/root/logs/train_queue.log`),
+a `/root/prune_runs.sh` po każdym przebiegu kasuje wszystko poza krokami 1200, 1400, 1600, bo dysk ma 130 GB,
+a ai-toolkit trzyma własną kopię modelu obok `/root/hf`.
+
+**Pod i środowisko lokalne.** Pod `69.8.146.165:11506`, alias `runpod` w `~/.ssh/config` w WSL, klucz
+`~/.ssh/Personal` (nie `id_ed25519` i nie `dorian`). Skrypty z `scripts/` odpalaj z WSL, Git Bash nie ma
+rsynca. Lokalny `.venv` jest uszkodzony (`python` ma 0 bajtów), testy idą na podzie.
+`bootstrap_pod.sh` nie instalował `peft`, bez którego `load_lora_adapter` się wywraca, już instaluje.
+
+## Stan na 2026-09-10
 
 Druga postać ma LoRA. Torpeda, token `tuvvel`, dwadzieścia ręcznie wybranych kadrów, rank 32,
 2000 kroków. Najlepszy jest **krok 1400**, `data/loras/tuvvel_v1/bombifikator_tuvvel_lora_v1_000001400.safetensors`,
@@ -463,17 +498,17 @@ Git: repozytorium zainicjowane, ZERO commitów. Nic nie commitowałem, bo użytk
 
 ## Kolejne kroki, w tej kolejności
 
-1. Nauczyć `transform photo` przełączać LoRA per osoba. Są już dwie postacie, `klombu` i `tuvvel`,
-   a `transform.rendering.lora_path` to jedno pole na cały przebieg, więc zdjęcie wymaga grupowania
-   osób po postaci i jednego przebiegu malowania na LoRA.
-2. Odciąć dorysowane rekwizyty. `largest_component_only` nie wystarcza, bo stolik styka się z postacią
-   i tworzy jedną składową alfy. Trzy drogi zamknięte, opis w stanie z 9 września.
-3. Przenieść kurację kart na resztę obsady. `background_remover` przepuszcza kadr, w którym `rembg`
+1. Ocenić próbki `vothrek`, `brummok` i `iskaren`, wybrać krok, dopisać postacie do `transform.characters`.
+2. Odciąć dorysowane rekwizyty i wtopić naklejkę: etap `scene` na kompozycie przy niskim `scene_strength`.
+   `largest_component_only` nie wystarcza, bo stolik styka się z postacią i tworzy jedną składową alfy.
+   Trzy drogi zamknięte, opis w stanie z 9 września.
+3. Maska YOLO czasem gubi głowę osoby (selfie w `732644391`), wtedy twarz zostaje na płycie.
+4. Przenieść kurację kart na resztę obsady. `background_remover` przepuszcza kadr, w którym `rembg`
    wyciął postać razem z tłem, a klastry mieszają różne wyglądy tej samej postaci pod jednym slugiem.
    Dopiero czyste karty mają sens jako wejście do kolejnych LoRA.
-4. Wytrenować LoRA dla pozostałych postaci tą samą receptą: dwadzieścia ręcznie wybranych kadrów,
+5. Wytrenować LoRA dla pozostałych postaci tą samą receptą: dwadzieścia ręcznie wybranych kadrów,
    rank 32, 2000 kroków, zapis co 200, wybór okolic kroku 1400.
-5. Przeetykietować klastry postaci, których karty nie przedstawiają tej postaci.
+6. Przeetykietować klastry postaci, których karty nie przedstawiają tej postaci.
 
 ## Konwencje w tym repo
 

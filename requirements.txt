@@ -13,5 +13,6 @@ pillow>=10.4
 rembg>=2.0
 onnxruntime>=1.19
 diffusers==0.36.0
+peft
 accelerate>=1.0
 ultralytics>=8.3

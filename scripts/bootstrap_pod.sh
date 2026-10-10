@@ -19,7 +19,7 @@ fi
 "${VENV}/bin/pip" install --quiet \
     "diffusers==0.36.0" transformers accelerate huggingface_hub safetensors \
     ultralytics opencv-python-headless rembg "onnxruntime-gpu==1.22.0" \
-    scikit-learn timm tomli-w typer anthropic
+    scikit-learn timm tomli-w typer anthropic peft
 
 "${VENV}/bin/python" - <<'PY'
 from huggingface_hub import snapshot_download

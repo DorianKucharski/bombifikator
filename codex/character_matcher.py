@@ -24,6 +24,12 @@ def acceptable_choices(choices: tuple[str, ...], characters: dict[str, Character
     )
 
 
+def best_choice(choices: tuple[str, ...], characters: dict[str, Character],
+                description: PersonDescription) -> str | None:
+    known = tuple(slug for slug in choices if slug in characters)
+    return next(iter(acceptable_choices(choices, characters, description) or known), None)
+
+
 def assign_without_repeats(choices_by_person: dict[int, tuple[str, ...]]) -> dict[int, str]:
     taken: set[str] = set()
     assignments: dict[int, str] = {}

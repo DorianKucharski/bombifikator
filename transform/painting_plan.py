@@ -15,16 +15,20 @@ from sharedkernel.utils.paths import ensure_directory
 class PaintingTask:
     photo_stem: str
     person_index: int
+    slug: str
     box: BoundingBox
     prompt: str
+    scene_prompt: str
 
 
 def _to_document(task: PaintingTask) -> dict[str, Any]:
     return {
         "photo_stem": task.photo_stem,
         "person_index": task.person_index,
+        "slug": task.slug,
         "box": [task.box.left, task.box.top, task.box.right, task.box.bottom],
         "prompt": task.prompt,
+        "scene_prompt": task.scene_prompt,
     }
 
 
@@ -33,8 +37,10 @@ def _to_task(document: dict[str, Any]) -> PaintingTask:
     return PaintingTask(
             photo_stem=document["photo_stem"],
             person_index=document["person_index"],
+            slug=document["slug"],
             box=BoundingBox(left=left, top=top, right=right, bottom=bottom),
             prompt=document["prompt"],
+            scene_prompt=document["scene_prompt"],
     )
 
 
