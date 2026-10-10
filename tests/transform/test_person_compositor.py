@@ -5,9 +5,9 @@ import unittest
 import numpy
 
 from sharedkernel.utils.geometry import BoundingBox
-from transform.character_prompt import build_character_prompt
-from transform.person_compositor import (crop_to_alpha, fitted_into, largest_component_only,
-                                          paste_character)
+from transform.character_prompt import build_character_prompt, shows_whole_figure
+from transform.person_compositor import (crop_to_alpha, height_matched, largest_component_only,
+                                          paste_character, placed_on_canvas)
 from transform.person_eraser import dilated
 from transform.render_size import render_size
 from codex.character_models import AgeGroup, PersonDescription, Sex
@@ -29,30 +29,72 @@ def _opaque_character(height: int, width: int, value: int = 200) -> numpy.ndarra
     return character
 
 
+def _silhouette_of(box: BoundingBox, shape: tuple[int, int] = (200, 200)) -> numpy.ndarray:
+    silhouette = numpy.zeros(shape, dtype=bool)
+    silhouette[box.top:box.bottom, box.left:box.right] = True
+    return silhouette
+
+
+def _pasted(photo: numpy.ndarray, character: numpy.ndarray, box: BoundingBox,
+            silhouette: numpy.ndarray | None = None) -> tuple[numpy.ndarray, numpy.ndarray]:
+    return paste_character(photo, character, box, _silhouette_of(box, photo.shape[:2])
+                           if silhouette is None else silhouette, margin_ratio=0.0)
+
+
 class TestPersonCompositor(unittest.TestCase):
 
-    def test_character_is_scaled_to_fit_inside_the_box(self) -> None:
-        self.assertEqual((100, 200), fitted_into(BoundingBox(0, 0, 100, 200), 200, 400))
+    def test_character_takes_the_height_of_the_box(self) -> None:
+        self.assertEqual((100, 200), height_matched(BoundingBox(0, 0, 100, 200), 200, 400))
 
-    def test_wider_character_is_limited_by_the_box_width(self) -> None:
-        self.assertEqual((100, 50), fitted_into(BoundingBox(0, 0, 100, 200), 400, 200))
+    def test_wider_character_keeps_its_proportions_at_the_box_height(self) -> None:
+        self.assertEqual((400, 200), height_matched(BoundingBox(0, 0, 100, 200), 400, 200))
 
     def test_pasting_covers_the_box_bottom(self) -> None:
         photo = numpy.zeros((200, 200, 3), dtype=numpy.uint8)
-        pasted, _ = paste_character(photo, _opaque_character(100, 50), BoundingBox(50, 50, 100, 150))
+        pasted, _ = _pasted(photo, _opaque_character(100, 50), BoundingBox(50, 50, 100, 150))
         self.assertEqual(200, int(pasted[149, 75, 0]))
 
     def test_pasting_leaves_the_rest_of_the_photo_untouched(self) -> None:
         photo = numpy.zeros((200, 200, 3), dtype=numpy.uint8)
-        pasted, _ = paste_character(photo, _opaque_character(100, 50), BoundingBox(50, 50, 100, 150))
+        pasted, _ = _pasted(photo, _opaque_character(100, 50), BoundingBox(50, 50, 100, 150))
         self.assertEqual(0, int(pasted[10, 10, 0]))
 
     def test_transparent_character_changes_nothing(self) -> None:
         photo = numpy.full((200, 200, 3), 33, dtype=numpy.uint8)
         character = _opaque_character(100, 50)
         character[:, :, 3] = 0
-        pasted, _ = paste_character(photo, character, BoundingBox(50, 50, 100, 150))
+        pasted, _ = _pasted(photo, character, BoundingBox(50, 50, 100, 150))
         self.assertTrue(numpy.array_equal(photo, pasted))
+
+    def test_character_outside_the_silhouette_is_cut_away(self) -> None:
+        photo = numpy.zeros((200, 200, 3), dtype=numpy.uint8)
+        box = BoundingBox(50, 50, 100, 150)
+        narrow = _silhouette_of(BoundingBox(60, 50, 90, 150))
+        _, covered = _pasted(photo, _opaque_character(100, 50), box, narrow)
+        self.assertFalse(covered[100, 55])
+        self.assertTrue(covered[100, 75])
+
+    def test_top_of_the_character_is_free_of_the_silhouette(self) -> None:
+        photo = numpy.zeros((200, 200, 3), dtype=numpy.uint8)
+        box = BoundingBox(50, 50, 100, 150)
+        narrow = _silhouette_of(BoundingBox(60, 50, 90, 150))
+        _, covered = paste_character(photo, _opaque_character(100, 50), box, narrow, margin_ratio=0.0,
+                                     free_top_ratio=0.5)
+        self.assertTrue(covered[60, 55])
+        self.assertFalse(covered[140, 55])
+
+    def test_hidden_character_reports_how_little_of_it_shows(self) -> None:
+        placed = placed_on_canvas(_opaque_character(100, 50), BoundingBox(50, 50, 100, 150), (200, 200))
+        occluders = numpy.zeros((200, 200), dtype=bool)
+        occluders[50:125, :] = True
+        self.assertAlmostEqual(0.25, placed.visible_fraction(occluders), places=2)
+
+    def test_character_crossing_the_photo_edge_is_clipped_not_shifted(self) -> None:
+        photo = numpy.zeros((200, 200, 3), dtype=numpy.uint8)
+        box = BoundingBox(150, 100, 200, 200)
+        _, covered = _pasted(photo, _opaque_character(100, 100), box, numpy.ones((200, 200), dtype=bool))
+        self.assertTrue(covered[150, 199])
+        self.assertFalse(covered[150, 120])
 
 
 class TestLargestComponent(unittest.TestCase):
@@ -90,7 +132,7 @@ class TestAlphaCropping(unittest.TestCase):
         photo = numpy.zeros((200, 200, 3), dtype=numpy.uint8)
         character = numpy.zeros((100, 100, 4), dtype=numpy.uint8)
         character[40:60, 40:60] = 255
-        pasted, _ = paste_character(photo, character, BoundingBox(50, 50, 100, 100))
+        pasted, _ = _pasted(photo, character, BoundingBox(50, 50, 100, 100))
         self.assertEqual(255, int(pasted[99, 75, 0]))
 
 
@@ -139,6 +181,23 @@ class TestCharacterPrompt(unittest.TestCase):
 
     def test_prompt_forbids_invented_props(self) -> None:
         self.assertIn("no props", build_character_prompt(_DESCRIPTION, "bmb16"))
+
+    def test_cut_off_person_is_drawn_from_the_waist_up(self) -> None:
+        prompt = build_character_prompt(_DESCRIPTION, "bmb16", whole_figure=False)
+        self.assertIn("upper body", prompt)
+        self.assertNotIn("full figure", prompt)
+
+
+class TestWholeFigure(unittest.TestCase):
+
+    def test_tall_person_inside_the_frame_is_a_whole_figure(self) -> None:
+        self.assertTrue(shows_whole_figure(BoundingBox(0, 0, 100, 300), 1000, 1.8))
+
+    def test_person_touching_the_bottom_edge_is_cut_off(self) -> None:
+        self.assertFalse(shows_whole_figure(BoundingBox(0, 500, 100, 1000), 1000, 1.8))
+
+    def test_squat_box_is_a_close_up(self) -> None:
+        self.assertFalse(shows_whole_figure(BoundingBox(0, 0, 200, 250), 1000, 1.8))
 
 
 if __name__ == "__main__":

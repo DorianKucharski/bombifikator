@@ -15,7 +15,7 @@ from sharedkernel.logger import get_logger
 from sharedkernel.utils.paths import ensure_directory
 from transform.background_plate import render_plate
 from transform.character_blending import toned_into_scene, with_contact_shadow
-from transform.character_prompt import build_character_prompt
+from transform.character_prompt import build_character_prompt, shows_whole_figure
 from transform.character_renderer import paint_character
 from transform.lama_inpainter import LamaInpainter
 from transform.person_compositor import paste_character, with_people_removed
@@ -124,24 +124,33 @@ def transform_photo(
             rendering.plate_feather_pixels,
     )
     replaced = 0
+    covered_by_characters = numpy.zeros(image.shape[:2], dtype=bool)
     for assignment in _farthest_first(assignments, people_by_index):
         token = trained[assignment.slug].token
         painter.use(assignment.slug)
         person = people_by_index[assignment.person_index]
         rendered = paint_character(
                 painter,
-                build_character_prompt(described[assignment.person_index][0], trained[assignment.slug].subject),
+                build_character_prompt(described[assignment.person_index][0], trained[assignment.slug].subject,
+                                       shows_whole_figure(person.box, image.shape[0],
+                                                          rendering.whole_figure_min_aspect)),
                 person.box.width,
-                person.box.height,
+                int(round(person.box.height * (1.0 + rendering.render_headroom_ratio))),
                 rendering.seed + assignment.person_index,
         )
         toned = toned_into_scene(
                 remover.cut_out(rendered), image, person.box, rendering.scene_tone_strength)
-        composited, covered = paste_character(composited, toned, person.box)
+        composited, covered = paste_character(composited, toned, person.box, person.mask,
+                                              rendering.silhouette_margin_ratio, rendering.free_top_ratio)
         composited = with_contact_shadow(composited, covered, rendering.shadow_darkness)
+        covered_by_characters |= covered
         replaced += 1
         LOGGER.info("person replaced: person=%d slug=%s token=%s box=%dx%d",
                     assignment.person_index, assignment.slug, token, person.box.width, person.box.height)
+
+    residual = ((people_to_erase > 0) & ~covered_by_characters).astype(numpy.uint8)
+    composited = with_people_removed(composited, render_plate(inpainter, composited, residual, rendering), residual,
+                                     rendering.plate_feather_pixels)
 
     ensure_directory(output_path.parent)
     cv2.imwrite(str(output_path), composited)

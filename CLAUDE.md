@@ -17,7 +17,44 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 - Materiału źródłowego nie ma lokalnie, wszystko trzeba pozyskać z sieci.
 - Kwestia prawna spisana w `LICENSE`: kod MIT, dane i wagi nie są dystrybuowane, użytek prywatny.
 
-## Stan na 2026-10-10, tu wracamy
+## Stan na 2026-10-10 wieczorem, tu wracamy
+
+**Kompozyt przebudowany po uwagach Doriana: szara maź wokół postaci, resztki prawdziwych ludzi, dorysowane
+meble i słabe postacie na dalszych planach.** Wynik w `data/output/quad_v5`, etapy pośrednie w `quad_v2`
+(nowy detektor i prompt), `quad_v3` (kompozyt) i `quad_v4` (winda z kryterium powierzchni).
+
+- **Tylko pierwszy plan.** `in_foreground` w `transform/person_selection.py` zostawia osoby o wysokości
+  co najmniej `foreground_height_ratio` (0,5) najwyższej albo powierzchni co najmniej `foreground_area_ratio`
+  (0,35) największej. Drugie kryterium jest dla zdjęć z góry: w windzie najbliższa osoba ma niski prostokąt.
+  Reszta zostaje prawdziwa i nie jest wymazywana. Bar: 2 zamienione z 13.
+- **Urwane maski.** YOLO obcina maskę do prostokąta, a na selfie prostokąt brodacza zaczynał się na brodzie.
+  Pełną sylwetkę miało wykrycie z pewnością 0,13. Detektor bierze teraz wszystkie wykrycia od
+  `candidate_confidence` (0,1) i `completed` dokleja do maski większe wykrycie, które ją zawiera
+  (`mask_containment` 0,9, najwyżej `max_mask_growth` 1,6 razy), bez pikseli innych osób. Do tego `retina_masks`.
+- **Kadrowanie w prompcie.** `shows_whole_figure`: „full figure” tylko dla osoby, która nie dotyka dolnej
+  krawędzi i ma prostokąt wyższy niż `whole_figure_min_aspect` (1,8) razy szerokość, inaczej „upper body from
+  the waist up”. Prawie wszyscy na tych zdjęciach są ucięci w pasie, a „full figure” kazało modelowi dorabiać
+  nogi, stołki i stoliki i zmniejszało postać w kadrze. Render dostaje 10% zapasu nad głową
+  (`render_headroom_ratio`) i w prompcie „empty space above the head”, bo popiersie dotykało górnej krawędzi
+  i hełmy wychodziły ucięte na płasko.
+- **`appearance` dla wszystkich czterech postaci.** Bez tego Bomba w popiersiu tracił mundur i wychodził
+  z gołym torsem.
+- **Kompozyt.** Postać jest skalowana do wysokości osoby (`height_matched`), nie wpisywana w prostokąt, więc
+  wąskie prostokąty nie zmniejszają już postaci. Alfa jest przycinana do poszerzonej sylwetki człowieka
+  (`silhouette_margin_ratio` 0,08), ale tylko poniżej `free_top_ratio` (0,45) wysokości prostokąta, bo
+  głowy, turbany i rogi postaci są większe niż ludzkie, a meble rosną z dołu. Postać, z której spod bliższych
+  widać mniej niż `min_visible_fraction` (0,4), jest pomijana, bo zostawiała same kawałki hełmów.
+  Na koniec LaMa łata tylko resztkę: maskę ludzi minus to, co zakryły postacie. Resztki są wąskie, więc
+  łata jest ostra, a nie szara.
+- **ControlNet na pozę odpadł.** `InstantX/Qwen-Image-ControlNet-Union` ze szkieletem z `yolo11x-pose`
+  (prototyp w `data/output/pose_proto`): przy skali 0,8-1,0 Torpeda dostaje hełm i powykręcane ciało,
+  selfie daje pozę T, przy 0,5 psuje ręce. Na zdjęciach z popiersiami szkielet ma 3-10 punktów i za mało
+  mówi. Sam prompt „upper body” wypełnia kadr lepiej. Model ControlNet leży w cache poda, w kodzie go nie ma.
+- **Co zostaje.** Pionowe cięcia na bokach postaci tam, gdzie postać jest szersza od człowieka w dolnej
+  części kadru. Postacie dalej wyglądają jak naklejki (brak wtopienia światłem), etap `scene` z niskim
+  `scene_strength` nadal niesprawdzony.
+
+## Stan na 2026-10-10 rano
 
 **LoRA przełącza się per osoba.** Pojedyncze `transform.rendering.lora_path` zniknęło, zamiast niego
 jest tabela `[transform.characters.<slug>]` z `token` i `lora_path`. Katalog w system promptcie describera
@@ -528,10 +565,10 @@ Git: repozytorium zainicjowane, ZERO commitów. Nic nie commitowałem, bo użytk
 
 1. Sułtan z `quad_probe` trzyma turban, rogi, klejnot i oczy, ciało wymyśla. Faraon trzyma się dzięki
    `appearance`. Ewentualnie dołożyć Faraonowi kadry z boku i przetrenować, jeśli dopisek okaże się za słaby.
-2. Odciąć dorysowane rekwizyty i wtopić naklejkę: etap `scene` na kompozycie przy niskim `scene_strength`.
-   `largest_component_only` nie wystarcza, bo stolik styka się z postacią i tworzy jedną składową alfy.
-   Trzy drogi zamknięte, opis w stanie z 9 września.
-3. Maska YOLO czasem gubi głowę osoby (selfie w `732644391`), wtedy twarz zostaje na płycie.
+2. Wtopić naklejkę: etap `scene` na kompozycie przy niskim `scene_strength`. Rekwizyty i urwane maski
+   są załatwione (stan z wieczora 10 października).
+3. Zmiękczyć pionowe cięcia sylwetki, np. przycinać tylko składowe alfy, które wystają poza sylwetkę
+   w dolnej części, zamiast prostą krawędzią maski.
 4. Przenieść kurację kart na resztę obsady. `background_remover` przepuszcza kadr, w którym `rembg`
    wyciął postać razem z tłem, a klastry mieszają różne wyglądy tej samej postaci pod jednym slugiem.
    Dopiero czyste karty mają sens jako wejście do kolejnych LoRA.
