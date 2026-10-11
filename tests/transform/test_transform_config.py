@@ -73,6 +73,12 @@ class TestTransformConfig(unittest.TestCase):
         self.assertEqual(1024, rendering.render_pixels)
         self.assertEqual(40, rendering.inference_steps)
 
+    def test_head_fit_falls_back_to_defaults(self) -> None:
+        rendering = RenderingConfig.from_config_provider(self._provider(_EMPTY_CONFIG))
+        self.assertEqual("a head.", rendering.head_prompt)
+        self.assertEqual(1.1, rendering.head_allowance)
+        self.assertEqual(0.7, rendering.min_head_scale_ratio)
+
     def test_blending_falls_back_to_defaults(self) -> None:
         rendering = RenderingConfig.from_config_provider(self._provider(_EMPTY_CONFIG))
         self.assertEqual(2048, rendering.plate_pixels)

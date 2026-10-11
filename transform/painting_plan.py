@@ -19,28 +19,40 @@ class PaintingTask:
     box: BoundingBox
     prompt: str
     scene_prompt: str
+    head: BoundingBox | None = None
+
+
+def _corners(box: BoundingBox) -> list[int]:
+    return [box.left, box.top, box.right, box.bottom]
+
+
+def _box(corners: list[int]) -> BoundingBox:
+    left, top, right, bottom = corners
+    return BoundingBox(left=left, top=top, right=right, bottom=bottom)
 
 
 def _to_document(task: PaintingTask) -> dict[str, Any]:
+    head = {"head": _corners(task.head)} if task.head is not None else {}
     return {
         "photo_stem": task.photo_stem,
         "person_index": task.person_index,
         "slug": task.slug,
-        "box": [task.box.left, task.box.top, task.box.right, task.box.bottom],
+        "box": _corners(task.box),
         "prompt": task.prompt,
         "scene_prompt": task.scene_prompt,
+        **head,
     }
 
 
 def _to_task(document: dict[str, Any]) -> PaintingTask:
-    left, top, right, bottom = document["box"]
     return PaintingTask(
             photo_stem=document["photo_stem"],
             person_index=document["person_index"],
             slug=document["slug"],
-            box=BoundingBox(left=left, top=top, right=right, bottom=bottom),
+            box=_box(document["box"]),
             prompt=document["prompt"],
             scene_prompt=document["scene_prompt"],
+            head=_box(document["head"]) if "head" in document else None,
     )
 
 

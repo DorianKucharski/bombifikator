@@ -6,7 +6,7 @@ import numpy
 
 from sharedkernel.utils.geometry import BoundingBox
 from transform.character_prompt import build_character_prompt, shows_whole_figure
-from transform.person_compositor import (crop_to_alpha, height_matched, largest_component_only,
+from transform.person_compositor import (HeadFit, crop_to_alpha, head_size, largest_component_only,
                                           paste_character, placed_on_canvas, widened)
 from transform.person_eraser import dilated
 from transform.render_size import render_size
@@ -44,7 +44,8 @@ def _pasted(photo: numpy.ndarray, character: numpy.ndarray, box: BoundingBox,
 class TestPersonCompositor(unittest.TestCase):
 
     def test_character_takes_the_height_of_the_box(self) -> None:
-        self.assertEqual((100, 200), height_matched(BoundingBox(0, 0, 100, 200), 200, 400))
+        placed = placed_on_canvas(_opaque_character(400, 100), BoundingBox(50, 0, 150, 200), (300, 300))
+        self.assertEqual(200, placed.drawn_height)
 
     def test_narrow_character_is_widened_up_to_the_stretch_limit(self) -> None:
         self.assertEqual(130, widened(100, 200, 1.3))
@@ -56,7 +57,8 @@ class TestPersonCompositor(unittest.TestCase):
         self.assertEqual(300, widened(300, 200, 1.3))
 
     def test_wider_character_keeps_its_proportions_at_the_box_height(self) -> None:
-        self.assertEqual((400, 200), height_matched(BoundingBox(0, 0, 100, 200), 400, 200))
+        placed = placed_on_canvas(_opaque_character(100, 200), BoundingBox(200, 0, 300, 200), (300, 600))
+        self.assertEqual(400, int(placed.covered[100].sum()))
 
     def test_pasting_covers_the_box_bottom(self) -> None:
         photo = numpy.zeros((200, 200, 3), dtype=numpy.uint8)
@@ -102,7 +104,7 @@ class TestPersonCompositor(unittest.TestCase):
         placed = placed_on_canvas(_opaque_character(100, 50), BoundingBox(50, 50, 100, 150), (200, 200))
         occluders = numpy.zeros((200, 200), dtype=bool)
         occluders[90:, :] = True
-        self.assertAlmostEqual(0.4, placed.visible_height(occluders, BoundingBox(50, 50, 100, 150)), places=2)
+        self.assertAlmostEqual(0.4, placed.visible_height(occluders), places=2)
 
     def test_character_crossing_the_photo_edge_is_clipped_not_shifted(self) -> None:
         photo = numpy.zeros((200, 200, 3), dtype=numpy.uint8)
@@ -110,6 +112,42 @@ class TestPersonCompositor(unittest.TestCase):
         _, covered = _pasted(photo, _opaque_character(100, 100), box, numpy.ones((200, 200), dtype=bool))
         self.assertTrue(covered[150, 199])
         self.assertFalse(covered[150, 120])
+
+
+def _fit(person_head: BoundingBox, character_head: BoundingBox) -> HeadFit:
+    return HeadFit(person_head=person_head, character_head=character_head, allowance=1.0, min_ratio=0.5)
+
+
+class TestHeadFit(unittest.TestCase):
+
+    def test_head_size_is_the_side_of_a_square_of_equal_area(self) -> None:
+        self.assertAlmostEqual(20.0, head_size(BoundingBox(0, 0, 40, 10)))
+
+    def test_big_headed_character_shrinks_to_the_person_head(self) -> None:
+        self.assertAlmostEqual(0.5, _fit(BoundingBox(0, 0, 50, 50), BoundingBox(0, 0, 100, 100)).scale(1.0))
+
+    def test_small_headed_character_never_outgrows_the_person(self) -> None:
+        self.assertAlmostEqual(1.0, _fit(BoundingBox(0, 0, 100, 100), BoundingBox(0, 0, 20, 20)).scale(1.0))
+
+    def test_shrinking_stops_at_the_minimum_ratio(self) -> None:
+        self.assertAlmostEqual(0.5, _fit(BoundingBox(0, 0, 10, 10), BoundingBox(0, 0, 100, 100)).scale(1.0))
+
+    def test_headless_character_keeps_the_height_match(self) -> None:
+        self.assertAlmostEqual(0.8, _fit(BoundingBox(0, 0, 50, 50), BoundingBox(0, 0, 0, 0)).scale(0.8))
+
+    def test_shrunk_character_stands_on_the_bottom_of_the_box(self) -> None:
+        box = BoundingBox(0, 0, 200, 200)
+        fit = _fit(BoundingBox(50, 0, 100, 50), BoundingBox(0, 0, 100, 100))
+        placed = placed_on_canvas(_opaque_character(200, 100), box, (200, 300), fit=fit)
+        rows = numpy.nonzero(placed.covered.any(axis=1))[0]
+        self.assertEqual((100, 199), (int(rows.min()), int(rows.max())))
+
+    def test_character_head_is_centred_over_the_person_head(self) -> None:
+        box = BoundingBox(0, 0, 200, 200)
+        fit = _fit(BoundingBox(150, 0, 250, 100), BoundingBox(0, 0, 100, 100))
+        placed = placed_on_canvas(_opaque_character(200, 100), box, (200, 400), fit=fit)
+        columns = numpy.nonzero(placed.covered.any(axis=0))[0]
+        self.assertEqual((150, 249), (int(columns.min()), int(columns.max())))
 
 
 class TestLargestComponent(unittest.TestCase):

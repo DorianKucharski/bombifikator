@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import cv2
@@ -29,23 +30,47 @@ def crop_to_alpha(character: numpy.ndarray) -> numpy.ndarray:
     return character[opaque_rows.min():opaque_rows.max() + 1, opaque_columns.min():opaque_columns.max() + 1]
 
 
-def height_matched(box: BoundingBox, character_width: int, character_height: int) -> tuple[int, int]:
-    scale = box.height / character_height
-    return max(1, int(round(character_width * scale))), max(1, box.height)
+def trimmed_character(character: numpy.ndarray) -> numpy.ndarray:
+    return crop_to_alpha(largest_component_only(character))
+
+
+def head_size(head: BoundingBox) -> float:
+    return math.sqrt(max(0, head.width) * max(0, head.height))
+
+
+@dataclass(frozen=True)
+class HeadFit:
+    person_head: BoundingBox
+    character_head: BoundingBox
+    allowance: float
+    min_ratio: float
+
+    def scale(self, height_scale: float) -> float:
+        character_size = head_size(self.character_head)
+        if character_size <= 0:
+            return height_scale
+        head_scale = self.allowance * head_size(self.person_head) / character_size
+        return min(height_scale, max(self.min_ratio * height_scale, head_scale))
+
+    def left(self, width: int, trimmed_width: int) -> int:
+        person_centre = (self.person_head.left + self.person_head.right) / 2.0
+        character_centre = (self.character_head.left + self.character_head.right) / 2.0 * width / trimmed_width
+        return int(round(person_centre - character_centre))
 
 
 @dataclass(frozen=True)
 class PlacedCharacter:
     canvas: numpy.ndarray
     drawn_pixels: int
+    drawn_height: int
 
     @property
     def covered(self) -> numpy.ndarray:
         return self.canvas[:, :, _ALPHA_CHANNEL] > _OPAQUE_THRESHOLD
 
-    def visible_height(self, occluders: numpy.ndarray, box: BoundingBox) -> float:
+    def visible_height(self, occluders: numpy.ndarray) -> float:
         rows = numpy.nonzero((self.covered & ~occluders).any(axis=1))[0]
-        return float(rows.max() - rows.min() + 1) / box.height if rows.size and box.height else 0.0
+        return float(rows.max() - rows.min() + 1) / self.drawn_height if rows.size and self.drawn_height else 0.0
 
     def visible_fraction(self, occluders: numpy.ndarray) -> float:
         return float((self.covered & ~occluders).sum()) / self.drawn_pixels if self.drawn_pixels else 0.0
@@ -56,20 +81,23 @@ def widened(width: int, box_width: int, max_stretch: float) -> int:
 
 
 def placed_on_canvas(character: numpy.ndarray, box: BoundingBox, shape: tuple[int, int],
-                     max_stretch: float = 1.0) -> PlacedCharacter:
-    trimmed = crop_to_alpha(largest_component_only(character))
-    width, height = height_matched(box, trimmed.shape[1], trimmed.shape[0])
-    width = widened(width, box.width, max_stretch)
+                     max_stretch: float = 1.0, fit: HeadFit | None = None) -> PlacedCharacter:
+    trimmed = trimmed_character(character)
+    height_scale = box.height / trimmed.shape[0]
+    scale = fit.scale(height_scale) if fit is not None else height_scale
+    height = max(1, int(round(trimmed.shape[0] * scale)))
+    width = widened(max(1, int(round(trimmed.shape[1] * scale))), box.width, max_stretch)
     resized = cv2.resize(trimmed, (width, height), interpolation=cv2.INTER_AREA)
     drawn_pixels = int((resized[:, :, _ALPHA_CHANNEL] > _OPAQUE_THRESHOLD).sum())
-    left, top = box.left + (box.width - width) // 2, box.top
+    left = fit.left(width, trimmed.shape[1]) if fit is not None else box.left + (box.width - width) // 2
+    top = box.bottom - height
     canvas = numpy.zeros((shape[0], shape[1], 4), dtype=numpy.uint8)
     canvas_left, canvas_top = max(0, left), max(0, top)
     canvas_right, canvas_bottom = min(shape[1], left + width), min(shape[0], top + height)
     if canvas_right > canvas_left and canvas_bottom > canvas_top:
         canvas[canvas_top:canvas_bottom, canvas_left:canvas_right] = resized[
                 canvas_top - top:canvas_bottom - top, canvas_left - left:canvas_right - left]
-    return PlacedCharacter(canvas=canvas, drawn_pixels=drawn_pixels)
+    return PlacedCharacter(canvas=canvas, drawn_pixels=drawn_pixels, drawn_height=height)
 
 
 def within_silhouette(placed: PlacedCharacter, silhouette: numpy.ndarray, box: BoundingBox, margin_ratio: float,
@@ -80,7 +108,8 @@ def within_silhouette(placed: PlacedCharacter, silhouette: numpy.ndarray, box: B
     allowed[:max(0, box.top + int(round(box.height * free_top_ratio)))] = True
     clipped = placed.canvas.copy()
     clipped[:, :, _ALPHA_CHANNEL] = numpy.where(allowed, placed.canvas[:, :, _ALPHA_CHANNEL], 0)
-    return PlacedCharacter(canvas=largest_component_only(clipped), drawn_pixels=placed.drawn_pixels)
+    return PlacedCharacter(canvas=largest_component_only(clipped), drawn_pixels=placed.drawn_pixels,
+                           drawn_height=placed.drawn_height)
 
 
 def pasted(photo: numpy.ndarray, placed: PlacedCharacter) -> numpy.ndarray:
@@ -94,7 +123,6 @@ def paste_character(photo: numpy.ndarray, character: numpy.ndarray, box: Boundin
     placed = within_silhouette(placed_on_canvas(character, box, photo.shape[:2]), silhouette, box, margin_ratio,
                                free_top_ratio)
     return pasted(photo, placed), placed.covered
-
 
 
 def _odd(value: int) -> int:
