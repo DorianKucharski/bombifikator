@@ -17,7 +17,32 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 - Materiału źródłowego nie ma lokalnie, wszystko trzeba pozyskać z sieci.
 - Kwestia prawna spisana w `LICENSE`: kod MIT, dane i wagi nie są dystrybuowane, użytek prywatny.
 
-## Skalowanie po głowie, 2026-10-11, tu wracamy
+## Cięcia sylwetki, 2026-10-11 wieczorem, tu wracamy
+
+Wynik w `data/output/cut_v6` (z wtopieniem w `scenes/`), przebiegi pośrednie `cut_v1` do `cut_v5`.
+
+- **Postać nie jest już przycinana do sylwetki człowieka, tylko do tego, co stoi przed nim.** `encode`
+  zapisuje mapę dysparycji zdjęcia w `depth/<foto>.npy` (float16). `transform/depth_occlusion.py`
+  zasłania postać tam, gdzie zdjęcie jest bliżej niż człowiek o `occlusion_depth_margin` (0,1),
+  z pominięciem obszarów wszystkich zamienianych osób, z otwarciem morfologicznym
+  (`occlusion_opening_ratio` 0,01). Bez pliku głębi zostaje stare `within_silhouette`. Stare katalogi
+  przebiegów uzupełnia skrypt ze scratchpada (`add_depth.py`), bez ponownego `encode`.
+- **Poziom człowieka to 90. percentyl dysparycji pod maską (`occlusion_percentile`), nie mediana.**
+  Przy medianie podłoga przed stopami była bliżej niż człowiek i zjadała stopy całym postaciom
+  na zdjęciu grupowym (`cut_v5`). Cena: przy stole w barze ręce na blacie podnoszą poziom, więc
+  stół zasłania siedzących trochę słabiej niż przy medianie.
+- **Proste cięcia brały się z kadru renderu, nie z `rembg`.** Popiersie wychodzi szersze niż render
+  i ramiona są ucięte jego krawędzią (sonda w `cut_v2/matte_probe`, `rembg` wycina czysto).
+  `with_faded_cuts` wygasza alfę liniowo na `cut_fade_ratio` (0,06) od każdej krawędzi renderu,
+  której postać dotyka, a od dołu tylko dla popiersia, które nie stoi na dolnej krawędzi zdjęcia.
+- **Szerszy render odpadł.** 15% zapasu po bokach (`cut_v4`) zmienia cały obraz: w barze model
+  dorysował deski stołu, Torpeda w kasynie zgubił hełm. Dopisek „the whole width of the body inside
+  the frame” (`cut_v3`) jeszcze gorzej, słowo „frame” znowu dorysowuje ramy.
+- **Co zostaje.** Prawy Bomba w barze dalej ma szary sweter w renderze; lewy Sułtan w barze ma
+  brązowy blat dorysowany w renderze, który przy medianie chował stół; w prawym górnym rogu kasyna
+  łuk po wypełnianiu; Torpeda w kasynie wyjeżdża za lewą krawędź.
+
+## Skalowanie po głowie, 2026-10-11
 
 Wynik w `data/output/head_v2` (z wtopieniem w `scenes/`), wariant bez ograniczeń w `head_v1`, sonda
 detektora w `data/output/head_probe`.
@@ -632,8 +657,7 @@ Git: repozytorium zainicjowane, ZERO commitów. Nic nie commitowałem, bo użytk
    `appearance`. Ewentualnie dołożyć Faraonowi kadry z boku i przetrenować, jeśli dopisek okaże się za słaby.
 2. Wtopić naklejkę: etap `scene` na kompozycie przy niskim `scene_strength`. Rekwizyty i urwane maski
    są załatwione (stan z wieczora 10 października).
-3. Zmiękczyć pionowe cięcia sylwetki, np. przycinać tylko składowe alfy, które wystają poza sylwetkę
-   w dolnej części, zamiast prostą krawędzią maski.
+3. Pionowe cięcia sylwetki zrobione (przycinanie po głębi i wygaszanie krawędzi renderu, 11 października).
 4. Przenieść kurację kart na resztę obsady. `background_remover` przepuszcza kadr, w którym `rembg`
    wyciął postać razem z tłem, a klastry mieszają różne wyglądy tej samej postaci pod jednym slugiem.
    Dopiero czyste karty mają sens jako wejście do kolejnych LoRA.

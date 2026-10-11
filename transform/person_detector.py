@@ -59,7 +59,13 @@ class PersonDetector:
                 if result.names[int(class_id)] == _PERSON_CLASS_NAME
         )
 
+    def disparity(self, image: numpy.ndarray) -> numpy.ndarray:
+        return self._depth.disparity(image)
+
     def detect(self, image: numpy.ndarray) -> tuple[PersonInstance, ...]:
+        return self.detect_in(image, self.disparity(image))
+
+    def detect_in(self, image: numpy.ndarray, disparity: numpy.ndarray) -> tuple[PersonInstance, ...]:
         height, width = image.shape[:2]
         candidates = self._detections(image)
         minimum_area = self._config.min_person_area_ratio * height * width
@@ -68,7 +74,7 @@ class PersonDetector:
                 if person.confidence >= self._config.confidence_threshold and person.pixel_area >= minimum_area
         )
         whole = completed(confident, candidates, self._config.mask_containment, self._config.max_mask_growth)
-        closeness = nearness(whole, self._depth.disparity(image)) if whole else ()
+        closeness = nearness(whole, disparity) if whole else ()
         chosen = in_foreground(whole, closeness, self._config.foreground_height_ratio,
                                self._config.foreground_area_ratio, self._config.foreground_depth_ratio)
         LOGGER.info("people detected: confident=%d grown=%d foreground=%d nearness=%s", len(confident),

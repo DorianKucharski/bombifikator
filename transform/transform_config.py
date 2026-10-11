@@ -113,6 +113,7 @@ class RenderingConfig:
     free_top_ratio: float
     min_visible_fraction: float
     render_headroom_ratio: float
+    cut_fade_ratio: float
     fill_pixels: int
     fill_context_ratio: float
     fill_grow_pixels: int
@@ -127,6 +128,9 @@ class RenderingConfig:
     head_max_area_ratio: float
     head_allowance: float
     min_head_scale_ratio: float
+    occlusion_percentile: float
+    occlusion_depth_margin: float
+    occlusion_opening_ratio: float
 
     @classmethod
     def from_config_provider(cls, config_provider: ConfigProvider) -> "RenderingConfig":
@@ -153,6 +157,7 @@ class RenderingConfig:
                 free_top_ratio=config_provider.get_float("transform.rendering.free_top_ratio", 0.45),
                 min_visible_fraction=config_provider.get_float("transform.rendering.min_visible_fraction", 0.4),
                 render_headroom_ratio=config_provider.get_float("transform.rendering.render_headroom_ratio", 0.1),
+                cut_fade_ratio=config_provider.get_float("transform.rendering.cut_fade_ratio", 0.06),
                 fill_pixels=config_provider.get_int("transform.rendering.fill_pixels", 1328),
                 fill_context_ratio=config_provider.get_float("transform.rendering.fill_context_ratio", 0.15),
                 fill_grow_pixels=config_provider.get_int("transform.rendering.fill_grow_pixels", 7),
@@ -168,6 +173,10 @@ class RenderingConfig:
                 head_max_area_ratio=config_provider.get_float("transform.rendering.head_max_area_ratio", 0.5),
                 head_allowance=config_provider.get_float("transform.rendering.head_allowance", 1.1),
                 min_head_scale_ratio=config_provider.get_float("transform.rendering.min_head_scale_ratio", 0.7),
+                occlusion_percentile=config_provider.get_float("transform.rendering.occlusion_percentile", 90.0),
+                occlusion_depth_margin=config_provider.get_float("transform.rendering.occlusion_depth_margin", 0.1),
+                occlusion_opening_ratio=config_provider.get_float(
+                        "transform.rendering.occlusion_opening_ratio", 0.01),
         )
 
 

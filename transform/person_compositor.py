@@ -30,6 +30,29 @@ def crop_to_alpha(character: numpy.ndarray) -> numpy.ndarray:
     return character[opaque_rows.min():opaque_rows.max() + 1, opaque_columns.min():opaque_columns.max() + 1]
 
 
+_MIN_TOUCH_RATIO = 0.02
+
+
+def _ramp(length: int, band: int) -> numpy.ndarray:
+    return numpy.clip((numpy.arange(length, dtype=numpy.float32) + 1.0) / max(1, band), 0.0, 1.0)
+
+
+def with_faded_cuts(character: numpy.ndarray, fade_ratio: float, fade_bottom: bool) -> numpy.ndarray:
+    height, width = character.shape[:2]
+    opaque = character[:, :, _ALPHA_CHANNEL] > _OPAQUE_THRESHOLD
+    fade = numpy.ones((height, width), dtype=numpy.float32)
+    side_band = int(round(width * fade_ratio))
+    if opaque[:, 0].sum() > _MIN_TOUCH_RATIO * height:
+        fade *= _ramp(width, side_band)[None, :]
+    if opaque[:, -1].sum() > _MIN_TOUCH_RATIO * height:
+        fade *= _ramp(width, side_band)[::-1][None, :]
+    if fade_bottom and opaque[-1].sum() > _MIN_TOUCH_RATIO * width:
+        fade *= _ramp(height, int(round(height * fade_ratio)))[::-1][:, None]
+    faded = character.copy()
+    faded[:, :, _ALPHA_CHANNEL] = numpy.round(character[:, :, _ALPHA_CHANNEL] * fade).astype(numpy.uint8)
+    return faded
+
+
 def trimmed_character(character: numpy.ndarray) -> numpy.ndarray:
     return crop_to_alpha(largest_component_only(character))
 
@@ -108,6 +131,13 @@ def within_silhouette(placed: PlacedCharacter, silhouette: numpy.ndarray, box: B
     allowed[:max(0, box.top + int(round(box.height * free_top_ratio)))] = True
     clipped = placed.canvas.copy()
     clipped[:, :, _ALPHA_CHANNEL] = numpy.where(allowed, placed.canvas[:, :, _ALPHA_CHANNEL], 0)
+    return PlacedCharacter(canvas=largest_component_only(clipped), drawn_pixels=placed.drawn_pixels,
+                           drawn_height=placed.drawn_height)
+
+
+def behind(placed: PlacedCharacter, occluders: numpy.ndarray) -> PlacedCharacter:
+    clipped = placed.canvas.copy()
+    clipped[:, :, _ALPHA_CHANNEL] = numpy.where(occluders, 0, placed.canvas[:, :, _ALPHA_CHANNEL])
     return PlacedCharacter(canvas=largest_component_only(clipped), drawn_pixels=placed.drawn_pixels,
                            drawn_height=placed.drawn_height)
 

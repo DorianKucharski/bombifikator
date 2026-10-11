@@ -7,7 +7,7 @@ import numpy
 from sharedkernel.utils.geometry import BoundingBox
 from transform.character_prompt import build_character_prompt, shows_whole_figure
 from transform.person_compositor import (HeadFit, crop_to_alpha, head_size, largest_component_only,
-                                          paste_character, placed_on_canvas, widened)
+                                          paste_character, placed_on_canvas, widened, with_faded_cuts)
 from transform.person_eraser import dilated
 from transform.render_size import render_size
 from codex.character_models import AgeGroup, PersonDescription, Sex
@@ -148,6 +148,26 @@ class TestHeadFit(unittest.TestCase):
         placed = placed_on_canvas(_opaque_character(200, 100), box, (200, 400), fit=fit)
         columns = numpy.nonzero(placed.covered.any(axis=0))[0]
         self.assertEqual((150, 249), (int(columns.min()), int(columns.max())))
+
+
+class TestFadedCuts(unittest.TestCase):
+
+    def test_side_cut_by_the_render_edge_fades_out(self) -> None:
+        character = numpy.zeros((100, 100, 4), dtype=numpy.uint8)
+        character[20:100, 0:60, 3] = 255
+        faded = with_faded_cuts(character, 0.1, False)
+        self.assertEqual((26, 255), (int(faded[50, 0, 3]), int(faded[50, 30, 3])))
+
+    def test_free_side_keeps_its_outline(self) -> None:
+        character = numpy.zeros((100, 100, 4), dtype=numpy.uint8)
+        character[20:100, 0:60, 3] = 255
+        self.assertEqual(255, int(with_faded_cuts(character, 0.1, False)[50, 59, 3]))
+
+    def test_bottom_fades_only_when_asked(self) -> None:
+        character = numpy.zeros((100, 100, 4), dtype=numpy.uint8)
+        character[20:100, 20:80, 3] = 255
+        self.assertEqual((255, 26), (int(with_faded_cuts(character, 0.1, False)[99, 50, 3]),
+                                     int(with_faded_cuts(character, 0.1, True)[99, 50, 3])))
 
 
 class TestLargestComponent(unittest.TestCase):
