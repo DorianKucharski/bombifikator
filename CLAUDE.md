@@ -17,7 +17,35 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 - Materiału źródłowego nie ma lokalnie, wszystko trzeba pozyskać z sieci.
 - Kwestia prawna spisana w `LICENSE`: kod MIT, dane i wagi nie są dystrybuowane, użytek prywatny.
 
-## Wtapianie i decyzja o stylu, 2026-10-10 w nocy, tu wracamy
+## Skalowanie po głowie, 2026-10-11, tu wracamy
+
+Wynik w `data/output/head_v2` (z wtopieniem w `scenes/`), wariant bez ograniczeń w `head_v1`, sonda
+detektora w `data/output/head_probe`.
+
+- **Głowy wykrywa GroundingDINO z promptem „a head.”** (`transform/head_locator.py`). YOLO-pose
+  nie widzi postaci z kreskówki wcale, więc obie strony mierzy ten sam detektor. Głowę osoby liczy
+  `encode` na wycinku zdjęcia w obrębie maski i zapisuje w planie (`head`, opcjonalne). Głowę postaci
+  liczy `composite` na wyciętym renderze. Wykrycia wyższe niż `head_max_height_ratio` (0,7) obrazu
+  albo większe niż `head_max_area_ratio` (0,5) to cała postać, nie głowa. Wykrycia zagnieżdżone
+  w najlepszym (twarz w turbanie) są łączone, żeby nakrycie głowy się liczyło. Zwykłe nakładanie
+  się nie wystarcza, bo w kasynie zlewało głowę blondyna z sąsiednią w prostokąt 823 px.
+- **Detektor chodzi na CPU** (`head_device`). Obok transformera Qwen od wypełniania w plastrze 48 GB
+  się nie mieści, a `rembg` puszczony przed załadowaniem Qwena rozdmuchuje arenę onnxruntime
+  i Qwen już nie wchodzi. Kolejność w `composite_stage`: najpierw Qwen, potem wycinanie i głowy.
+- **`HeadFit`**: skala to `head_allowance` (1,1) razy stosunek rozmiarów głów (pierwiastek z pola),
+  nigdy więcej niż dopasowanie do wysokości i nigdy mniej niż `min_head_scale_ratio` (0,7) tej skali.
+  Postać stoi na dolnej krawędzi prostokąta, a środek jej głowy jest nad środkiem głowy człowieka.
+  `visible_height` liczy się teraz względem wysokości narysowanej postaci, nie prostokąta.
+- **Tylko popiersia.** Ludzie widoczni w całości mają realistyczne małe głowy, postacie z serialu
+  duże, więc na zdjęciu grupowym wszystko skurczyło się do 0,55 i nad postaciami zostały dziury,
+  które Qwen wypełnił ciemną mazią (`head_v1`). Dla `shows_whole_figure` zostaje dopasowanie do wysokości.
+- **Efekt.** Kasyno: Sułtan 0,83, zza niego widać teraz Bombę z hełmem. Bar: prawy Sułtan jest cały,
+  nie przykrywa go wielki Bomba. Grupa bez zmian.
+- **Co zostaje.** Bomba za Sułtanem w kasynie ma kanciasty, prosto ucięty tułów; Torpeda w kasynie
+  wyjeżdża za lewą krawędź, bo jej głowa idzie za głową człowieka przy krawędzi; w prawym górnym
+  rogu kasyna wypełnianie zostawiło łuk; prawy Bomba w barze ma pod spodem szary sweter człowieka.
+
+## Wtapianie i decyzja o stylu, 2026-10-10 w nocy
 
 **Dorian zdecydował: postacie zostają płaskie jak w serialu.** Nie przerabiamy LoRA na 3D ani na światłocień.
 Etap `transform scene` zmienił rolę: startuje z gotowego kompozytu, a nie z płyty, i przemalowuje każdą postać

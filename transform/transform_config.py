@@ -119,6 +119,14 @@ class RenderingConfig:
     fill_strength: float
     max_horizontal_stretch: float
     min_visible_height: float
+    head_model_id: str
+    head_device: str
+    head_prompt: str
+    head_threshold: float
+    head_max_height_ratio: float
+    head_max_area_ratio: float
+    head_allowance: float
+    min_head_scale_ratio: float
 
     @classmethod
     def from_config_provider(cls, config_provider: ConfigProvider) -> "RenderingConfig":
@@ -151,6 +159,15 @@ class RenderingConfig:
                 fill_strength=config_provider.get_float("transform.rendering.fill_strength", 0.55),
                 max_horizontal_stretch=config_provider.get_float("transform.rendering.max_horizontal_stretch", 1.3),
                 min_visible_height=config_provider.get_float("transform.rendering.min_visible_height", 0.5),
+                head_model_id=config_provider.get_str(
+                        "transform.rendering.head_model_id", "IDEA-Research/grounding-dino-base"),
+                head_device=config_provider.get_str("transform.rendering.head_device", "cpu"),
+                head_prompt=config_provider.get_str("transform.rendering.head_prompt", "a head."),
+                head_threshold=config_provider.get_float("transform.rendering.head_threshold", 0.2),
+                head_max_height_ratio=config_provider.get_float("transform.rendering.head_max_height_ratio", 0.7),
+                head_max_area_ratio=config_provider.get_float("transform.rendering.head_max_area_ratio", 0.5),
+                head_allowance=config_provider.get_float("transform.rendering.head_allowance", 1.1),
+                min_head_scale_ratio=config_provider.get_float("transform.rendering.min_head_scale_ratio", 0.7),
         )
 
 

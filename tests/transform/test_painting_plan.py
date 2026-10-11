@@ -9,7 +9,7 @@ from transform.painting_plan import PaintingTask, read_plan, write_plan
 
 _TASKS = (
     PaintingTask(photo_stem="party", person_index=0, slug="tytus-bomba", box=BoundingBox(10, 20, 110, 220), prompt="klombu, stoi",
-                 scene_prompt="klombu, stoi w scenie"),
+                 scene_prompt="klombu, stoi w scenie", head=BoundingBox(40, 20, 80, 70)),
     PaintingTask(photo_stem="party", person_index=1, slug="chorazy-torpeda", box=BoundingBox(0, 0, 40, 90), prompt="klombu, siedzi",
                  scene_prompt="klombu, siedzi w scenie"),
 )

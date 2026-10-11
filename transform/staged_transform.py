@@ -14,6 +14,7 @@ from codex.character_store import CharacterStore
 from reference_builder.background_remover import BackgroundRemover
 from sharedkernel.clients.anthropic_client import StructuredExtractionClient
 from sharedkernel.logger import get_logger
+from sharedkernel.utils.geometry import BoundingBox
 from sharedkernel.utils.paths import ensure_directory
 from transform.background_plate import render_plate
 from transform.character_blending import toned_into_scene, with_contact_shadow
@@ -21,8 +22,9 @@ from transform.character_prompt import build_character_prompt, build_scene_promp
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
 from transform.lama_inpainter import LamaInpainter
 from transform.painting_plan import PaintingTask, read_plan, write_plan
-from transform.person_compositor import (PlacedCharacter, pasted, placed_on_canvas, with_people_removed,
-                                          within_silhouette)
+from transform.head_locator import HeadLocator, isolated, on_white
+from transform.person_compositor import (HeadFit, PlacedCharacter, pasted, placed_on_canvas, trimmed_character,
+                                          with_people_removed, within_silhouette)
 from transform.person_describer import build_system_prompt, describe_person
 from transform.person_detector import PersonDetector
 from transform.person_eraser import dilated, people_mask
@@ -141,12 +143,33 @@ def _erase_people(plans: tuple[_PhotoPlan, ...], weights_dir: Path, rendering: R
     _released()
 
 
+def _shifted(head: BoundingBox, box: BoundingBox) -> BoundingBox:
+    return BoundingBox(left=head.left + box.left, top=head.top + box.top, right=head.right + box.left,
+                       bottom=head.bottom + box.top)
+
+
+def _person_heads(plans: tuple[_PhotoPlan, ...], rendering: RenderingConfig) -> dict[tuple[str, int], BoundingBox]:
+    locator = HeadLocator(rendering)
+    heads = {}
+    for plan in plans:
+        for person in _described_people(plan):
+            head = locator.head(isolated(plan.image, person.mask, person.box))
+            if head is None:
+                LOGGER.info("no head found: photo=%s person=%d", plan.image_path.name, person.person_index)
+                continue
+            heads[(plan.image_path.stem, person.person_index)] = _shifted(head, person.box)
+    del locator
+    _released()
+    return heads
+
+
 def _farthest_first(plan: _PhotoPlan) -> tuple[PersonInstance, ...]:
     return tuple(sorted(_described_people(plan), key=lambda person: person.pixel_area))
 
 
 def _painting_task(plan: _PhotoPlan, person: PersonInstance, characters: dict[str, Character],
-                   loras: CharacterLoraConfig, rendering: RenderingConfig) -> PaintingTask | None:
+                   loras: CharacterLoraConfig, rendering: RenderingConfig,
+                   heads: dict[tuple[str, int], BoundingBox]) -> PaintingTask | None:
     description = plan.descriptions[person.person_index]
     slug = best_choice(plan.choices[person.person_index], characters, description)
     if slug is None:
@@ -163,12 +186,14 @@ def _painting_task(plan: _PhotoPlan, person: PersonInstance, characters: dict[st
             box=person.box,
             prompt=build_character_prompt(description, subject, whole_figure),
             scene_prompt=build_scene_prompt(description, subject),
+            head=heads.get((plan.image_path.stem, person.person_index)),
     )
 
 
 def _painting_tasks(plans: tuple[_PhotoPlan, ...], characters: dict[str, Character], loras: CharacterLoraConfig,
-                    rendering: RenderingConfig) -> tuple[PaintingTask, ...]:
-    tasks = (_painting_task(plan, person, characters, loras, rendering)
+                    rendering: RenderingConfig,
+                    heads: dict[tuple[str, int], BoundingBox]) -> tuple[PaintingTask, ...]:
+    tasks = (_painting_task(plan, person, characters, loras, rendering, heads)
              for plan in plans for person in _farthest_first(plan))
     return tuple(task for task in tasks if task is not None)
 
@@ -212,9 +237,10 @@ def encode_stage(input_dir: Path, output_dir: Path, paths: TransformPaths, segme
     _released()
     LOGGER.info("planning finished: photos=%d", len(plans))
 
+    heads = _person_heads(plans, rendering)
     _erase_people(plans, paths.weights_dir, rendering, output_dir)
     _write_masks(plans, output_dir)
-    tasks = _painting_tasks(plans, {character.slug: character for character in characters}, loras, rendering)
+    tasks = _painting_tasks(plans, {character.slug: character for character in characters}, loras, rendering, heads)
     encoder = QwenPromptEncoder(rendering)
     LOGGER.info("prompt encoder on gpu: free_gb=%.1f", _free_gigabytes())
     encoded = {prompt: encoder.encode(prompt)
@@ -262,17 +288,56 @@ def _silhouette(output_dir: Path, task: PaintingTask, shape: tuple[int, int]) ->
     return mask > 0
 
 
-def _placed_characters(remover: BackgroundRemover, plate: numpy.ndarray, tasks: tuple[PaintingTask, ...],
-                       output_dir: Path, rendering: RenderingConfig) -> list[tuple[PaintingTask, PlacedCharacter]]:
+def _cut_out_render(remover: BackgroundRemover, output_dir: Path, task: PaintingTask) -> numpy.ndarray | None:
+    rendered = cv2.imread(str(render_path(output_dir, task)))
+    if rendered is None:
+        LOGGER.warning("render missing: photo=%s person=%d", task.photo_stem, task.person_index)
+        return None
+    return remover.cut_out(rendered)
+
+
+def _character_heads(remover: BackgroundRemover, tasks: tuple[PaintingTask, ...], output_dir: Path,
+                     rendering: RenderingConfig) -> dict[tuple[str, int], BoundingBox]:
+    locator = HeadLocator(rendering)
+    heads = {}
+    for task in tasks:
+        character = _cut_out_render(remover, output_dir, task) if task.head is not None else None
+        if character is None:
+            continue
+        head = locator.head(on_white(trimmed_character(character)))
+        if head is None:
+            LOGGER.info("no character head found: photo=%s person=%d", task.photo_stem, task.person_index)
+            continue
+        heads[(task.photo_stem, task.person_index)] = head
+    return heads
+
+
+def _head_fit(task: PaintingTask, character: numpy.ndarray, heads: dict[tuple[str, int], BoundingBox],
+              photo_height: int, rendering: RenderingConfig) -> HeadFit | None:
+    character_head = heads.get((task.photo_stem, task.person_index))
+    whole_figure = shows_whole_figure(task.box, photo_height, rendering.whole_figure_min_aspect)
+    if task.head is None or character_head is None or whole_figure:
+        return None
+    fit = HeadFit(person_head=task.head, character_head=character_head, allowance=rendering.head_allowance,
+                  min_ratio=rendering.min_head_scale_ratio)
+    height_scale = task.box.height / character.shape[0]
+    LOGGER.info("head fit: photo=%s person=%d scale=%.2f of the height match", task.photo_stem, task.person_index,
+                fit.scale(height_scale) / height_scale)
+    return fit
+
+
+def _placed_characters(remover: BackgroundRemover, heads: dict[tuple[str, int], BoundingBox],
+                       plate: numpy.ndarray, tasks: tuple[PaintingTask, ...], output_dir: Path,
+                       rendering: RenderingConfig) -> list[tuple[PaintingTask, PlacedCharacter]]:
     placed = []
     for task in tasks:
-        rendered = cv2.imread(str(render_path(output_dir, task)))
-        if rendered is None:
-            LOGGER.warning("render missing: photo=%s person=%d", task.photo_stem, task.person_index)
+        character = _cut_out_render(remover, output_dir, task)
+        if character is None:
             continue
-        toned = toned_into_scene(remover.cut_out(rendered), plate, task.box, rendering.scene_tone_strength)
+        toned = trimmed_character(toned_into_scene(character, plate, task.box, rendering.scene_tone_strength))
         placed.append((task, within_silhouette(
-                placed_on_canvas(toned, task.box, plate.shape[:2], rendering.max_horizontal_stretch),
+                placed_on_canvas(toned, task.box, plate.shape[:2], rendering.max_horizontal_stretch,
+                                 _head_fit(task, toned, heads, plate.shape[0], rendering)),
                 _silhouette(output_dir, task, plate.shape[:2]),
                 task.box, rendering.silhouette_margin_ratio, rendering.free_top_ratio)))
     return placed
@@ -284,7 +349,7 @@ def _visible_enough(placed: list[tuple[PaintingTask, PlacedCharacter]], shape: t
     kept = []
     for task, character in reversed(placed):
         fraction = character.visible_fraction(occluders)
-        height = character.visible_height(occluders, task.box)
+        height = character.visible_height(occluders)
         if fraction >= min_fraction and height >= min_height:
             kept.append((task, character))
             occluders |= character.covered
@@ -294,15 +359,15 @@ def _visible_enough(placed: list[tuple[PaintingTask, PlacedCharacter]], shape: t
     return list(reversed(kept))
 
 
-def _composited_photo(remover: BackgroundRemover, filler: QwenBackgroundFiller, encoded: dict[str, EncodedPrompt],
-                      plate: numpy.ndarray, tasks: tuple[PaintingTask, ...], output_dir: Path,
-                      rendering: RenderingConfig) -> numpy.ndarray:
+def _composited_photo(remover: BackgroundRemover, heads: dict[tuple[str, int], BoundingBox],
+                      filler: QwenBackgroundFiller, encoded: dict[str, EncodedPrompt], plate: numpy.ndarray,
+                      tasks: tuple[PaintingTask, ...], output_dir: Path, rendering: RenderingConfig) -> numpy.ndarray:
     erased = numpy.zeros(plate.shape[:2], dtype=bool)
     for task in tasks:
         erased |= dilated(_silhouette(output_dir, task, plate.shape[:2]), rendering.erase_dilation_ratio) > 0
     composited = plate
     covered_by_characters = numpy.zeros(plate.shape[:2], dtype=bool)
-    for task, character in _visible_enough(_placed_characters(remover, plate, tasks, output_dir, rendering),
+    for task, character in _visible_enough(_placed_characters(remover, heads, plate, tasks, output_dir, rendering),
                                            plate.shape[:2], rendering.min_visible_fraction,
                                            rendering.min_visible_height):
         composited = with_contact_shadow(pasted(composited, character), character.covered, rendering.shadow_darkness)
@@ -328,13 +393,16 @@ def composite_stage(output_dir: Path, rendering: RenderingConfig) -> int:
     encoded = _fill_prompts(output_dir)
     remover = BackgroundRemover()
     filler = QwenBackgroundFiller(rendering)
+    heads = _character_heads(remover, tuple(task for tasks in tasks_by_photo.values() for task in tasks), output_dir,
+                             rendering)
     finished = 0
     for photo_stem, tasks in tasks_by_photo.items():
         plate = cv2.imread(str(plate_path(output_dir, photo_stem)))
         if plate is None:
             LOGGER.warning("plate missing: photo=%s", photo_stem)
             continue
-        composited = _composited_photo(remover, filler, encoded, plate, tuple(tasks), output_dir, rendering)
+        composited = _composited_photo(remover, heads, filler, encoded, plate, tuple(tasks), output_dir,
+                                        rendering)
         torch.cuda.empty_cache()
         cv2.imwrite(str(output_dir / f"{photo_stem}.png"), composited)
         finished += 1
