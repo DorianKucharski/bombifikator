@@ -18,13 +18,16 @@ from sharedkernel.utils.geometry import BoundingBox
 from sharedkernel.utils.paths import ensure_directory
 from transform.background_plate import render_plate
 from transform.character_blending import toned_into_scene, with_contact_shadow
-from transform.character_prompt import build_character_prompt, build_scene_prompt, shows_whole_figure
+from transform.character_prompt import (build_character_prompt, build_scene_prompt, shows_whole_figure,
+                                        touches_bottom)
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
+from transform.depth_occlusion import nearer_than_person
 from transform.lama_inpainter import LamaInpainter
 from transform.painting_plan import PaintingTask, read_plan, write_plan
 from transform.head_locator import HeadLocator, isolated, on_white
-from transform.person_compositor import (HeadFit, PlacedCharacter, pasted, placed_on_canvas, trimmed_character,
-                                          with_people_removed, within_silhouette)
+from transform.person_compositor import (HeadFit, PlacedCharacter, behind, pasted, placed_on_canvas,
+                                          trimmed_character, with_faded_cuts, with_people_removed,
+                                          within_silhouette)
 from transform.person_describer import build_system_prompt, describe_person
 from transform.person_detector import PersonDetector
 from transform.person_eraser import dilated, people_mask
@@ -43,6 +46,7 @@ PROMPTS_FILE_NAME = "prompts.pt"
 PLATES_DIR_NAME = "plates"
 RENDERS_DIR_NAME = "renders"
 MASKS_DIR_NAME = "masks"
+DEPTH_DIR_NAME = "depth"
 SCENES_DIR_NAME = "scenes"
 _PHOTO_SUFFIXES = frozenset({".jpg", ".jpeg", ".png"})
 
@@ -51,6 +55,7 @@ _PHOTO_SUFFIXES = frozenset({".jpg", ".jpeg", ".png"})
 class _PhotoPlan:
     image_path: Path
     image: numpy.ndarray
+    disparity: numpy.ndarray
     people: tuple[PersonInstance, ...]
     descriptions: dict[int, PersonDescription]
     choices: dict[int, tuple[str, ...]]
@@ -81,6 +86,10 @@ def mask_path(output_dir: Path, photo_stem: str, person_index: int) -> Path:
     return output_dir / MASKS_DIR_NAME / f"{photo_stem}_person{person_index}.png"
 
 
+def depth_path(output_dir: Path, photo_stem: str) -> Path:
+    return output_dir / DEPTH_DIR_NAME / f"{photo_stem}.npy"
+
+
 def drawn_path(output_dir: Path, task: PaintingTask) -> Path:
     return output_dir / MASKS_DIR_NAME / f"{task.photo_stem}_person{task.person_index}_drawn.png"
 
@@ -96,13 +105,19 @@ def _write_masks(plans: tuple[_PhotoPlan, ...], output_dir: Path) -> None:
                         person.mask.astype(numpy.uint8) * 255)
 
 
+def _write_depths(plans: tuple[_PhotoPlan, ...], output_dir: Path) -> None:
+    for plan in plans:
+        numpy.save(depth_path(output_dir, plan.image_path.stem), plan.disparity.astype(numpy.float16))
+
+
 def _planned_photo(detector: PersonDetector, client: StructuredExtractionClient, system_prompt: str,
                    image_path: Path) -> _PhotoPlan | None:
     image = cv2.imread(str(image_path))
     if image is None:
         LOGGER.warning("unreadable photograph: path=%s", image_path)
         return None
-    people = detector.detect(image)
+    disparity = detector.disparity(image)
+    people = detector.detect_in(image, disparity)
     descriptions = {}
     choices = {}
     for person in people:
@@ -112,8 +127,8 @@ def _planned_photo(detector: PersonDetector, client: StructuredExtractionClient,
             LOGGER.info("person described: photo=%s person=%d sex=%s outfit=%s choices=%s", image_path.name,
                         person.person_index, answer[0].sex.value, answer[0].outfit, ", ".join(answer[1]))
     LOGGER.info("photo planned: path=%s people=%d described=%d", image_path.name, len(people), len(descriptions))
-    return _PhotoPlan(image_path=image_path, image=image, people=people, descriptions=descriptions,
-                      choices=choices) if descriptions else None
+    return _PhotoPlan(image_path=image_path, image=image, disparity=disparity, people=people,
+                      descriptions=descriptions, choices=choices) if descriptions else None
 
 
 def _described_people(plan: _PhotoPlan) -> tuple[PersonInstance, ...]:
@@ -216,7 +231,7 @@ def encode_stage(input_dir: Path, output_dir: Path, paths: TransformPaths, segme
                  description: DescriptionConfig, matching: MatchingConfig, rendering: RenderingConfig,
                  loras: CharacterLoraConfig) -> tuple[PaintingTask, ...]:
     for directory in (output_dir, output_dir / PLATES_DIR_NAME, output_dir / RENDERS_DIR_NAME,
-                      output_dir / MASKS_DIR_NAME):
+                      output_dir / MASKS_DIR_NAME, output_dir / DEPTH_DIR_NAME):
         ensure_directory(directory)
     characters = _trained_characters(paths, matching, loras)
     LOGGER.info("catalogue: %s", ", ".join(character.slug for character in characters))
@@ -240,6 +255,7 @@ def encode_stage(input_dir: Path, output_dir: Path, paths: TransformPaths, segme
     heads = _person_heads(plans, rendering)
     _erase_people(plans, paths.weights_dir, rendering, output_dir)
     _write_masks(plans, output_dir)
+    _write_depths(plans, output_dir)
     tasks = _painting_tasks(plans, {character.slug: character for character in characters}, loras, rendering, heads)
     encoder = QwenPromptEncoder(rendering)
     LOGGER.info("prompt encoder on gpu: free_gb=%.1f", _free_gigabytes())
@@ -326,20 +342,42 @@ def _head_fit(task: PaintingTask, character: numpy.ndarray, heads: dict[tuple[st
     return fit
 
 
+def _disparity(output_dir: Path, photo_stem: str, shape: tuple[int, int]) -> numpy.ndarray | None:
+    path = depth_path(output_dir, photo_stem)
+    disparity = numpy.load(path).astype(numpy.float32) if path.exists() else None
+    if disparity is None or disparity.shape != shape:
+        LOGGER.warning("depth missing, clipping to the silhouette: photo=%s", photo_stem)
+        return None
+    return disparity
+
+
+def _clipped(placed: PlacedCharacter, task: PaintingTask, silhouette: numpy.ndarray,
+             disparity: numpy.ndarray | None, replaced: numpy.ndarray, rendering: RenderingConfig) -> PlacedCharacter:
+    if disparity is None:
+        return within_silhouette(placed, silhouette, task.box, rendering.silhouette_margin_ratio,
+                                 rendering.free_top_ratio)
+    return behind(placed, nearer_than_person(disparity, silhouette, replaced, task.box,
+                                             rendering.occlusion_percentile, rendering.occlusion_depth_margin,
+                                             rendering.occlusion_opening_ratio))
+
+
 def _placed_characters(remover: BackgroundRemover, heads: dict[tuple[str, int], BoundingBox],
-                       plate: numpy.ndarray, tasks: tuple[PaintingTask, ...], output_dir: Path,
-                       rendering: RenderingConfig) -> list[tuple[PaintingTask, PlacedCharacter]]:
+                       plate: numpy.ndarray, replaced: numpy.ndarray, tasks: tuple[PaintingTask, ...],
+                       output_dir: Path, rendering: RenderingConfig) -> list[tuple[PaintingTask, PlacedCharacter]]:
+    disparity = _disparity(output_dir, tasks[0].photo_stem, plate.shape[:2])
     placed = []
     for task in tasks:
         character = _cut_out_render(remover, output_dir, task)
         if character is None:
             continue
-        toned = trimmed_character(toned_into_scene(character, plate, task.box, rendering.scene_tone_strength))
-        placed.append((task, within_silhouette(
-                placed_on_canvas(toned, task.box, plate.shape[:2], rendering.max_horizontal_stretch,
-                                 _head_fit(task, toned, heads, plate.shape[0], rendering)),
-                _silhouette(output_dir, task, plate.shape[:2]),
-                task.box, rendering.silhouette_margin_ratio, rendering.free_top_ratio)))
+        bust = not shows_whole_figure(task.box, plate.shape[0], rendering.whole_figure_min_aspect)
+        faded = with_faded_cuts(character, rendering.cut_fade_ratio,
+                                bust and not touches_bottom(task.box, plate.shape[0]))
+        toned = trimmed_character(toned_into_scene(faded, plate, task.box, rendering.scene_tone_strength))
+        drawn = placed_on_canvas(toned, task.box, plate.shape[:2], rendering.max_horizontal_stretch,
+                                 _head_fit(task, toned, heads, plate.shape[0], rendering))
+        placed.append((task, _clipped(drawn, task, _silhouette(output_dir, task, plate.shape[:2]), disparity,
+                                      replaced, rendering)))
     return placed
 
 
@@ -367,8 +405,8 @@ def _composited_photo(remover: BackgroundRemover, heads: dict[tuple[str, int], B
         erased |= dilated(_silhouette(output_dir, task, plate.shape[:2]), rendering.erase_dilation_ratio) > 0
     composited = plate
     covered_by_characters = numpy.zeros(plate.shape[:2], dtype=bool)
-    for task, character in _visible_enough(_placed_characters(remover, heads, plate, tasks, output_dir, rendering),
-                                           plate.shape[:2], rendering.min_visible_fraction,
+    placed = _placed_characters(remover, heads, plate, erased, tasks, output_dir, rendering)
+    for task, character in _visible_enough(placed, plate.shape[:2], rendering.min_visible_fraction,
                                            rendering.min_visible_height):
         composited = with_contact_shadow(pasted(composited, character), character.covered, rendering.shadow_darkness)
         covered_by_characters |= character.covered

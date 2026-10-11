@@ -143,6 +143,7 @@ whole_figure_min_aspect = 1.8
 free_top_ratio = 0.45
 min_visible_fraction = 0.2
 render_headroom_ratio = 0.1
+cut_fade_ratio = 0.06
 fill_pixels = 1328
 fill_context_ratio = 0.15
 fill_grow_pixels = 7
@@ -157,6 +158,9 @@ head_max_height_ratio = 0.7
 head_max_area_ratio = 0.5
 head_allowance = 1.1
 min_head_scale_ratio = 0.7
+occlusion_percentile = 90.0
+occlusion_depth_margin = 0.1
+occlusion_opening_ratio = 0.01
 
 [transform.characters.tytus-bomba]
 token = "klombu"

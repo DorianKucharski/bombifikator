@@ -10,9 +10,12 @@ HEADROOM_PHRASE = "empty space above the head"
 _BOTTOM_EDGE_RATIO = 0.02
 
 
+def touches_bottom(box: BoundingBox, photo_height: int) -> bool:
+    return box.bottom >= photo_height * (1.0 - _BOTTOM_EDGE_RATIO)
+
+
 def shows_whole_figure(box: BoundingBox, photo_height: int, min_aspect: float) -> bool:
-    touches_bottom = box.bottom >= photo_height * (1.0 - _BOTTOM_EDGE_RATIO)
-    return not touches_bottom and box.height >= min_aspect * box.width
+    return not touches_bottom(box, photo_height) and box.height >= min_aspect * box.width
 
 
 def build_character_prompt(description: PersonDescription, subject: str, whole_figure: bool = True) -> str:

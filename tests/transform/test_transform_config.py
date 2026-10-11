@@ -79,6 +79,16 @@ class TestTransformConfig(unittest.TestCase):
         self.assertEqual(1.1, rendering.head_allowance)
         self.assertEqual(0.7, rendering.min_head_scale_ratio)
 
+    def test_depth_occlusion_falls_back_to_defaults(self) -> None:
+        rendering = RenderingConfig.from_config_provider(self._provider(_EMPTY_CONFIG))
+        self.assertEqual(90.0, rendering.occlusion_percentile)
+        self.assertEqual(0.1, rendering.occlusion_depth_margin)
+        self.assertEqual(0.01, rendering.occlusion_opening_ratio)
+
+    def test_cut_fade_falls_back_to_default(self) -> None:
+        rendering = RenderingConfig.from_config_provider(self._provider(_EMPTY_CONFIG))
+        self.assertEqual(0.06, rendering.cut_fade_ratio)
+
     def test_blending_falls_back_to_defaults(self) -> None:
         rendering = RenderingConfig.from_config_provider(self._provider(_EMPTY_CONFIG))
         self.assertEqual(2048, rendering.plate_pixels)
