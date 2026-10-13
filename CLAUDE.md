@@ -17,7 +17,27 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 - Materiału źródłowego nie ma lokalnie, wszystko trzeba pozyskać z sieci.
 - Kwestia prawna spisana w `LICENSE`: kod MIT, dane i wagi nie są dystrybuowane, użytek prywatny.
 
-## Cięcia sylwetki, 2026-10-11 wieczorem, tu wracamy
+## Łuk w kasynie, 2026-10-13, tu wracamy
+
+Wynik w `data/output/cut_v8` (z wtopieniem w `scenes/`), porównanie z `cut_v7`.
+
+- **Łuk to wypełnienie miejsca po głowie brodacza nad turbanem Sułtana.** Sułtan po skalowaniu głową
+  jest mniejszy od człowieka, więc tam zostaje resztka. Kompozyt brał ją z płyty LaMa liczonej na masce
+  wszystkich czterech osób naraz, czyli prawie bez kontekstu, a Qwen przy 0,55 tylko tę szarą plamę
+  wyostrzał i wychodził wygięty szary panel.
+- **`composite` przepuszcza teraz LaMa drugi raz, tylko przez resztkę** (`with_residue_relaid`
+  w `transform/background_fill.py`), zanim wklei postacie i zanim zadziała Qwen. Resztka graniczy już
+  z prawdziwą zasłoną, kanapą i stołem, więc stół bilardowy ciągnie się do rogu Sułtana. LaMa chodzi
+  tu na CPU (`residue_device`), bo obok Qwena na GPU nie ma miejsca; to ok. 10 s na zdjęcie.
+- **Efekt umiarkowany.** Wygięta krawędź znikła, stół jest ciągły, ale między zasłoną a hełmem Bomby
+  dalej stoi gładka szara płaszczyzna. Prawdziwego tła za głową tam nie ma w żadnym źródle.
+- **Pod był postawiony od zera** (`/root` pusty po restarcie, port 11110, klucz dalej `Personal`).
+  Przebieg odtworzony z lokalnego `cut_v7` bez ponownego opisywania ludzi: skrypt ze scratchpada
+  `restore_run.py` liczy płyty LaMa z zapisanych masek i koduje prompty z `plan.toml`, potem
+  `paint`, `composite`, `scene`. Rendery wyszły takie same jak wcześniej. Tym razem ściągnięte razem
+  z `renders/` i `plates/`.
+
+## Cięcia sylwetki, 2026-10-11 wieczorem
 
 Wynik w `data/output/cut_v6` (z wtopieniem w `scenes/`), przebiegi pośrednie `cut_v1` do `cut_v5`.
 
@@ -40,7 +60,7 @@ Wynik w `data/output/cut_v6` (z wtopieniem w `scenes/`), przebiegi pośrednie `c
   the frame” (`cut_v3`) jeszcze gorzej, słowo „frame” znowu dorysowuje ramy.
 - **Co zostaje.** Prawy Bomba w barze dalej ma szary sweter w renderze; lewy Sułtan w barze ma
   brązowy blat dorysowany w renderze, który przy medianie chował stół; w prawym górnym rogu kasyna
-  łuk po wypełnianiu.
+  łuk po wypełnianiu (zob. sekcja z 13 października).
 - **Głowa postaci nie wyjeżdża za kadr** (`cut_v7`). `HeadFit.left` przesuwa postać tak, żeby jej
   głowa w poziomie mieściła się w zdjęciu, nawet gdy głowa człowieka dotyka krawędzi. Torpeda w kasynie
   stoi teraz cała przy lewej krawędzi, prawy Bomba w barze też.

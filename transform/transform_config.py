@@ -118,6 +118,7 @@ class RenderingConfig:
     fill_context_ratio: float
     fill_grow_pixels: int
     fill_strength: float
+    residue_device: str
     max_horizontal_stretch: float
     min_visible_height: float
     head_model_id: str
@@ -162,6 +163,7 @@ class RenderingConfig:
                 fill_context_ratio=config_provider.get_float("transform.rendering.fill_context_ratio", 0.15),
                 fill_grow_pixels=config_provider.get_int("transform.rendering.fill_grow_pixels", 7),
                 fill_strength=config_provider.get_float("transform.rendering.fill_strength", 0.55),
+                residue_device=config_provider.get_str("transform.rendering.residue_device", "cpu"),
                 max_horizontal_stretch=config_provider.get_float("transform.rendering.max_horizontal_stretch", 1.3),
                 min_visible_height=config_provider.get_float("transform.rendering.min_visible_height", 0.5),
                 head_model_id=config_provider.get_str(

@@ -305,7 +305,9 @@ def transform_composite_command(
 ) -> None:
     from transform.staged_transform import composite_stage
 
-    finished = composite_stage(out, RenderingConfig.from_config_provider(_config_provider(config_path)))
+    config_provider = _config_provider(config_path)
+    finished = composite_stage(out, TransformPaths.from_config_provider(config_provider).weights_dir,
+                               RenderingConfig.from_config_provider(config_provider))
     LOGGER.info("composite finished: photos=%d out=%s", finished, out)
 
 
