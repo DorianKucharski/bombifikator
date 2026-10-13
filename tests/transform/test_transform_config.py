@@ -85,6 +85,10 @@ class TestTransformConfig(unittest.TestCase):
         self.assertEqual(0.1, rendering.occlusion_depth_margin)
         self.assertEqual(0.01, rendering.occlusion_opening_ratio)
 
+    def test_residue_inpainting_falls_back_to_the_cpu(self) -> None:
+        rendering = RenderingConfig.from_config_provider(self._provider(_EMPTY_CONFIG))
+        self.assertEqual("cpu", rendering.residue_device)
+
     def test_cut_fade_falls_back_to_default(self) -> None:
         rendering = RenderingConfig.from_config_provider(self._provider(_EMPTY_CONFIG))
         self.assertEqual(0.06, rendering.cut_fade_ratio)

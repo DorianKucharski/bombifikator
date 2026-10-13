@@ -6,10 +6,13 @@ import cv2
 import numpy
 
 from sharedkernel.utils.geometry import BoundingBox
+from transform.background_plate import render_plate
+from transform.person_compositor import with_people_removed
 from transform.scene_inpainting import inpaint_window, pasted_back, window_image, window_mask
 from transform.transform_config import RenderingConfig
 
 if TYPE_CHECKING:
+    from transform.lama_inpainter import LamaInpainter
     from transform.qwen_painter import EncodedPrompt, QwenBackgroundFiller
 
 FILL_PROMPT = ("realistic photograph of the room behind, continue the surrounding walls, floor and furniture, "
@@ -20,6 +23,14 @@ FILL_NEGATIVE_PROMPT = "person, people, human, face, body, hands, cartoon, drawi
 def hole_to_fill(residual: numpy.ndarray, covered: numpy.ndarray, grow_pixels: int) -> numpy.ndarray:
     kernel = numpy.ones((2 * grow_pixels + 1, 2 * grow_pixels + 1), numpy.uint8)
     return (cv2.dilate(residual.astype(numpy.uint8), kernel) > 0) & ~covered
+
+
+def with_residue_relaid(inpainter: "LamaInpainter", plate: numpy.ndarray, hole: numpy.ndarray,
+                        rendering: RenderingConfig) -> numpy.ndarray:
+    if not hole.any():
+        return plate
+    return with_people_removed(plate, render_plate(inpainter, plate, hole, rendering), hole,
+                               rendering.plate_feather_pixels)
 
 
 def _bounds(mask: numpy.ndarray) -> BoundingBox:
