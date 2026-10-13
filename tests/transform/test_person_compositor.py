@@ -149,6 +149,13 @@ class TestHeadFit(unittest.TestCase):
         columns = numpy.nonzero(placed.covered.any(axis=0))[0]
         self.assertEqual((150, 249), (int(columns.min()), int(columns.max())))
 
+    def test_character_head_stays_inside_the_photo_when_the_person_head_is_at_the_edge(self) -> None:
+        box = BoundingBox(0, 0, 200, 200)
+        fit = _fit(BoundingBox(0, 0, 60, 100), BoundingBox(0, 0, 100, 100))
+        placed = placed_on_canvas(_opaque_character(200, 100), box, (200, 400), fit=fit)
+        columns = numpy.nonzero(placed.covered.any(axis=0))[0]
+        self.assertEqual((0, placed.drawn_pixels), (int(columns.min()), int(placed.covered.sum())))
+
 
 class TestFadedCuts(unittest.TestCase):
 

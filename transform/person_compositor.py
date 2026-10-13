@@ -75,10 +75,15 @@ class HeadFit:
         head_scale = self.allowance * head_size(self.person_head) / character_size
         return min(height_scale, max(self.min_ratio * height_scale, head_scale))
 
-    def left(self, width: int, trimmed_width: int) -> int:
+    def left(self, width: int, trimmed_width: int, photo_width: int) -> int:
+        stretch = width / trimmed_width
+        head_left, head_right = self.character_head.left * stretch, self.character_head.right * stretch
         person_centre = (self.person_head.left + self.person_head.right) / 2.0
-        character_centre = (self.character_head.left + self.character_head.right) / 2.0 * width / trimmed_width
-        return int(round(person_centre - character_centre))
+        left = person_centre - (head_left + head_right) / 2.0
+        lowest, highest = -head_left, photo_width - head_right
+        if lowest <= highest:
+            left = min(highest, max(lowest, left))
+        return int(round(left))
 
 
 @dataclass(frozen=True)
@@ -112,7 +117,7 @@ def placed_on_canvas(character: numpy.ndarray, box: BoundingBox, shape: tuple[in
     width = widened(max(1, int(round(trimmed.shape[1] * scale))), box.width, max_stretch)
     resized = cv2.resize(trimmed, (width, height), interpolation=cv2.INTER_AREA)
     drawn_pixels = int((resized[:, :, _ALPHA_CHANNEL] > _OPAQUE_THRESHOLD).sum())
-    left = fit.left(width, trimmed.shape[1]) if fit is not None else box.left + (box.width - width) // 2
+    left = fit.left(width, trimmed.shape[1], shape[1]) if fit is not None else box.left + (box.width - width) // 2
     top = box.bottom - height
     canvas = numpy.zeros((shape[0], shape[1], 4), dtype=numpy.uint8)
     canvas_left, canvas_top = max(0, left), max(0, top)
