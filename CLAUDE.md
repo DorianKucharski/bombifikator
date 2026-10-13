@@ -40,7 +40,10 @@ Wynik w `data/output/cut_v6` (z wtopieniem w `scenes/`), przebiegi pośrednie `c
   the frame” (`cut_v3`) jeszcze gorzej, słowo „frame” znowu dorysowuje ramy.
 - **Co zostaje.** Prawy Bomba w barze dalej ma szary sweter w renderze; lewy Sułtan w barze ma
   brązowy blat dorysowany w renderze, który przy medianie chował stół; w prawym górnym rogu kasyna
-  łuk po wypełnianiu; Torpeda w kasynie wyjeżdża za lewą krawędź.
+  łuk po wypełnianiu.
+- **Głowa postaci nie wyjeżdża za kadr** (`cut_v7`). `HeadFit.left` przesuwa postać tak, żeby jej
+  głowa w poziomie mieściła się w zdjęciu, nawet gdy głowa człowieka dotyka krawędzi. Torpeda w kasynie
+  stoi teraz cała przy lewej krawędzi, prawy Bomba w barze też.
 
 ## Skalowanie po głowie, 2026-10-11
 
