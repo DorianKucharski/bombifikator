@@ -28,7 +28,7 @@ Wynik w `data/output/cut_v8` (z wtopieniem w `scenes/`), porównanie z `cut_v7`.
 - **`composite` przepuszcza teraz LaMa drugi raz, tylko przez resztkę** (`with_residue_relaid`
   w `transform/background_fill.py`), zanim wklei postacie i zanim zadziała Qwen. Resztka graniczy już
   z prawdziwą zasłoną, kanapą i stołem, więc stół bilardowy ciągnie się do rogu Sułtana. LaMa chodzi
-  tu na CPU (`residue_device`), bo obok Qwena na GPU nie ma miejsca; to ok. 10 s na zdjęcie.
+  tu na CPU (`residue_device`), bo obok Qwena na GPU nie ma miejsca. Cały `composite` trwał 21 minut na 7 zdjęć.
 - **Efekt umiarkowany.** Wygięta krawędź znikła, stół jest ciągły, ale między zasłoną a hełmem Bomby
   dalej stoi gładka szara płaszczyzna. Prawdziwego tła za głową tam nie ma w żadnym źródle.
 - **Pod był postawiony od zera** (`/root` pusty po restarcie, port 11110, klucz dalej `Personal`).
