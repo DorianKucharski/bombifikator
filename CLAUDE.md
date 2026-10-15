@@ -32,8 +32,8 @@ Wynik w `data/output/cut_v8` (z wtopieniem w `scenes/`), porównanie z `cut_v7`.
 - **Efekt umiarkowany.** Wygięta krawędź znikła, stół jest ciągły, ale między zasłoną a hełmem Bomby
   dalej stoi gładka szara płaszczyzna. Prawdziwego tła za głową tam nie ma w żadnym źródle.
 - **Pod był postawiony od zera** (`/root` pusty po restarcie, port 11110, klucz dalej `Personal`).
-  Przebieg odtworzony z lokalnego `cut_v7` bez ponownego opisywania ludzi: skrypt ze scratchpada
-  `restore_run.py` liczy płyty LaMa z zapisanych masek i koduje prompty z `plan.toml`, potem
+  Przebieg odtworzony z lokalnego `cut_v7` bez ponownego opisywania ludzi: skrypt
+  `data/pod_scripts/restore_run.py` (razem z `run_cut_v8.sh`, który odpala całość) liczy płyty LaMa z zapisanych masek i koduje prompty z `plan.toml`, potem
   `paint`, `composite`, `scene`. Rendery wyszły takie same jak wcześniej. Tym razem ściągnięte razem
   z `renders/` i `plates/`.
 
