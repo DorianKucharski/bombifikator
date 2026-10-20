@@ -11,8 +11,8 @@ from harvester.harvester_config import FrameExtractionConfig, HarvesterConfig
 from reference_builder.reference_config import (ClusteringConfig, DetectionConfig, EmbeddingConfig, LabelingConfig,
                                                 ReferencePaths, SelectionConfig)
 from training.training_config import DatasetConfig, PreviewConfig
-from transform.transform_config import (CharacterLoraConfig, DescriptionConfig, MatchingConfig, RenderingConfig,
-                                        SegmentationConfig, TrainedCharacter, TransformPaths)
+from transform.transform_config import (CharacterLoraConfig, DepthPaintingConfig, DescriptionConfig, MatchingConfig,
+                                        RenderingConfig, SegmentationConfig, TrainedCharacter, TransformPaths)
 from sharedkernel.config_provider import ConfigProvider
 from sharedkernel.env_file import load_env_file
 from sharedkernel.logger import get_logger, set_log_level
@@ -268,6 +268,7 @@ def transform_encode_command(
             MatchingConfig.from_config_provider(config_provider),
             RenderingConfig.from_config_provider(config_provider),
             loras,
+            DepthPaintingConfig.from_config_provider(config_provider),
     )
     LOGGER.info("encode finished: tasks=%d out=%s", len(tasks), out)
 
@@ -296,6 +297,22 @@ def transform_scene_command(
     finished = scene_stage(out, CharacterLoraConfig.from_config_provider(config_provider),
                            RenderingConfig.from_config_provider(config_provider))
     LOGGER.info("scene finished: photos=%d out=%s", finished, out)
+
+
+@transform_app.command("depict")
+def transform_depict_command(
+        input_dir: Path = typer.Argument(..., help="Katalog ze zdjeciami wejsciowymi"),
+        out: Path = typer.Argument(..., help="Katalog roboczy przebiegu"),
+        config_path: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
+) -> None:
+    from transform.staged_transform import depict_stage
+
+    config_provider = _config_provider(config_path)
+    finished = depict_stage(input_dir, out, TransformPaths.from_config_provider(config_provider).weights_dir,
+                            CharacterLoraConfig.from_config_provider(config_provider),
+                            RenderingConfig.from_config_provider(config_provider),
+                            DepthPaintingConfig.from_config_provider(config_provider))
+    LOGGER.info("depict finished: photos=%d out=%s", finished, out)
 
 
 @transform_app.command("composite")

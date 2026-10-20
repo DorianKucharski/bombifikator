@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+import cv2
+import numpy
+
+from sharedkernel.utils.geometry import BoundingBox
+from transform.scene_inpainting import InpaintWindow, grown_around, window_image
+from transform.transform_config import DepthPaintingConfig
+
+DEPTH_NEGATIVE_PROMPT = ("photorealistic skin, human face, real person, white background, blank background, "
+                         "blurry, deformed, extra limbs, several characters, watermark, text")
+_LOW_PERCENTILE = 1.0
+_HIGH_PERCENTILE = 99.0
+_HEAD_FEATHER_DIVISOR = 2
+_MATTE_THRESHOLD = 127
+
+
+def lifted(mask: numpy.ndarray, rows: int) -> numpy.ndarray:
+    if rows <= 0:
+        return mask.copy()
+    shifted = numpy.zeros_like(mask)
+    shifted[:mask.shape[0] - rows] = mask[rows:]
+    return shifted
+
+
+def paint_mask(silhouette: numpy.ndarray, person: BoundingBox, head: BoundingBox,
+               config: DepthPaintingConfig) -> numpy.ndarray:
+    grown = grown_around(silhouette, person, config.mask_growth_ratio)
+    raised = lifted(grown, int(person.height * config.headroom_ratio))
+    headroom = numpy.zeros_like(grown)
+    headroom[:, head.left:head.right] = raised[:, head.left:head.right]
+    return numpy.maximum(grown, headroom)
+
+
+def found_head(person: BoundingBox, head: BoundingBox | None, config: DepthPaintingConfig) -> BoundingBox:
+    if head is not None:
+        return head
+    return BoundingBox(left=person.left, top=person.top, right=person.right,
+                       bottom=person.top + int(person.height * config.missing_head_ratio))
+
+
+def head_region(person: BoundingBox, head: BoundingBox | None, shape: tuple[int, ...],
+                config: DepthPaintingConfig) -> BoundingBox:
+    found = found_head(person, head, config)
+    side, rise = int(found.width * config.head_side_ratio), int(found.height * config.head_rise_ratio)
+    return BoundingBox(left=max(0, found.left - side), top=max(0, found.top - rise),
+                       right=min(shape[1], found.right + side), bottom=min(shape[0], found.bottom))
+
+
+def softened_within(disparity: numpy.ndarray, region: BoundingBox) -> numpy.ndarray:
+    size = max(region.width, region.height) | 1
+    blurred = cv2.GaussianBlur(disparity, (size, size), 0)
+    weight = numpy.zeros(disparity.shape, dtype=numpy.float32)
+    weight[region.top:region.bottom, region.left:region.right] = 1.0
+    feather = (size // _HEAD_FEATHER_DIVISOR) | 1
+    weight = cv2.GaussianBlur(weight, (feather, feather), 0)
+    return disparity * (1.0 - weight) + blurred * weight
+
+
+def matted(mask: numpy.ndarray, matte: numpy.ndarray, window: InpaintWindow, min_coverage: float) -> numpy.ndarray:
+    region = window.region
+    painted = mask > 0
+    placed = numpy.zeros_like(painted)
+    placed[region.top:region.bottom, region.left:region.right] = cv2.resize(
+            matte, (region.width, region.height), interpolation=cv2.INTER_LINEAR) > _MATTE_THRESHOLD
+    kept = painted & placed
+    within = painted[region.top:region.bottom, region.left:region.right].sum()
+    if kept.sum() < min_coverage * within:
+        return painted
+    return kept
+
+
+def control_image(disparity: numpy.ndarray, window: InpaintWindow) -> numpy.ndarray:
+    region = window.region
+    cropped = disparity[region.top:region.bottom, region.left:region.right].astype(numpy.float32)
+    low, high = numpy.percentile(cropped, _LOW_PERCENTILE), numpy.percentile(cropped, _HIGH_PERCENTILE)
+    scaled = numpy.clip((disparity.astype(numpy.float32) - low) / max(high - low, 1e-6), 0.0, 1.0)
+    gray = window_image((scaled * 255).astype(numpy.uint8), window)
+    return numpy.stack([gray] * 3, axis=-1)

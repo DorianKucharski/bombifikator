@@ -5,6 +5,9 @@ from typing import Any
 from codex.character_models import AgeGroup, Sex
 
 
+FACING_DIRECTIONS = ("the camera", "left", "right", "away from the camera")
+
+
 def _enum_values(enum_class: type) -> list[str]:
     return [member.value for member in enum_class]
 
@@ -24,14 +27,15 @@ PERSON_DESCRIPTION_SCHEMA: dict[str, Any] = {
         "outfit": {"type": "string", "description": "Clothing in Polish, colours included."},
         "pose": {
             "type": "string",
-            "description": "Body posture in Polish and nothing else: the stance, what the arms and legs do, "
-                           "how the head is turned. Never name furniture, vehicles, tables or anything the "
-                           "person sits on, holds or leans against. Write 'siedzi z rekami na kolanach', "
-                           "never 'siedzi w fotelu samochodowym'.",
+            "description": "Body posture in English and nothing else, because it goes straight into an image "
+                           "prompt: the stance, what the arms and legs do, how the head is turned. Never name "
+                           "furniture, vehicles, tables or anything the person sits on, holds or leans against. "
+                           "Write 'sitting with hands on the knees', never 'sitting in a car seat'.",
         },
         "facing": {
             "type": "string",
-            "description": "Which way the person faces, in Polish: do kamery, w lewo, w prawo, tylem.",
+            "enum": list(FACING_DIRECTIONS),
+            "description": "Which way the person faces.",
         },
         "notable_features": {
             "type": "array",

@@ -163,6 +163,26 @@ occlusion_percentile = 90.0
 occlusion_depth_margin = 0.1
 occlusion_opening_ratio = 0.01
 
+[transform.depth_painting]
+controlnet_id = "InstantX/Qwen-Image-ControlNet-Union"
+render_pixels = 1328
+conditioning_scale = 0.6
+guidance_end = 0.5
+context_ratio = 0.2
+mask_growth_ratio = 0.015
+clear_growth_ratio = 0.03
+headroom_ratio = 0.1
+head_side_ratio = 0.4
+head_rise_ratio = 0.5
+missing_head_ratio = 0.2
+feather_pixels = 15
+close_up_area_ratio = 0.2
+close_up_head_ratio = 0.25
+close_up_conditioning_scale = 0.0
+matte_model = "birefnet-general"
+matte_on_cpu = true
+min_matte_coverage = 0.4
+
 [transform.characters.tytus-bomba]
 token = "klombu"
 lora_path = "data/loras/klombu_v1/bombifikator_klombu_lora_v1_000001400.safetensors"
@@ -171,7 +191,7 @@ appearance = "silver helmet with a dark visor, brown beard, white uniform with r
 [transform.characters.chorazy-torpeda]
 token = "tuvvel"
 lora_path = "data/loras/tuvvel_v1/bombifikator_tuvvel_lora_v1_000001400.safetensors"
-appearance = "yellow jumpsuit with a brown belt"
+appearance = "salmon pink hair, yellow jumpsuit with a brown belt"
 
 [transform.characters.faraon-onanhutep]
 token = "brummok"
