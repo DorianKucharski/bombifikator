@@ -17,7 +17,99 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 - Materiału źródłowego nie ma lokalnie, wszystko trzeba pozyskać z sieci.
 - Kwestia prawna spisana w `LICENSE`: kod MIT, dane i wagi nie są dystrybuowane, użytek prywatny.
 
-## Łuk w kasynie, 2026-10-13, tu wracamy
+## Szlifowanie `depict`, 2026-10-19, tu wracamy
+
+Najlepszy wynik w `data/output/matte_v1/depicted` (pasek `matte_compare`: oryginał | `depth_v4en` | `matte_v1`).
+
+- **Resztki maski wracają do tła (2026-10-20).** Po namalowaniu każdej osoby BiRefNet (`rembg`,
+  `birefnet-general`, na CPU, bo obok Qwena nie ma miejsca) wycina postać z okna, a `matted` zostawia z maski
+  tylko wycięcie. Reszta maski zostaje taka, jak była przed tą osobą: wyczyszczone zdjęcie albo dalsza postać.
+  Gdy wycięcie pokrywa mniej niż `min_matte_coverage` (0,4) maski, zostaje cała maska. W windzie znikła szara
+  plama po plecaku, w kasynie trawa pod ręką Sułtana, w aucie brązowa ściana obok hełmu. Zielona łata nad
+  turbanem zostaje, bo płaską maź z kreskówki BiRefNet bierze za obiekt. Sondy: `segment_probe` (GroundingDINO
+  plus SAM, rozpada się na części i myli postacie w zbliżeniach) i `matte_probe` (`u2net` i `isnet-anime`
+  zjadają postacie). Koszt: `depict` trwa ok. godziny zamiast 20 minut, BiRefNet na CPU.
+
+Poprzedni najlepszy w `data/output/depth_v4en/depicted`. Paski: `english_compare` (oryginał | `depth_v3` |
+`depth_v4en`), `seeds_compare` (ziarno 42 | 7). Sondy pośrednie w `cleared_v1` do `cleared_v5` (zawsze
+oryginał | `depth_v2` | wariant) i `cleared_v3/debug_*.jpg` (maska zielona, sylwetka czerwona, głowa niebieska).
+
+- **Ludzie znikają z kontekstu przed malowaniem.** `depict` najpierw zapisuje `cleared/<foto>.png`: LaMa
+  wymazuje wszystkie malowane osoby (sylwetka poszerzona o `clear_growth_ratio` 0,03), i dopiero na tym
+  maluje postacie. Model nie widzi już obok prawdziwych twarzy, palców ani włosów. W aucie zniknęła brązowa
+  ściana nad Sułtanem.
+- **Zapas na hełm tylko nad samą głową.** Maska miała kopię całej sylwetki podniesioną o 0,1, przez
+  poszerzony pas głowy, więc barki lądowały obok głowy i model malował tam ciemne ludzkie tło. To był
+  cień w kuchni. Teraz `paint_mask` podnosi tylko kolumny prostokąta głowy (`found_head`).
+- **Okno w 1328 px** (`[transform.depth_painting] render_pixels`, osobno od `rendering.render_pixels`
+  starego `paint`). Przy 1024 duże zbliżenia wychodziły w plamach. Przy 1328 zdjęcie grupowe jest czyste
+  na obu ziarnach, w windzie dolny blondyn ma hełm i mundur, w aucie zamiast beżowej plamy jest mundur.
+- **Poza i kierunek idą po angielsku.** Describer pisał je po polsku, a trafiają prosto do promptu
+  obrazu. Encoder ich nie rozumiał, a na jednym ziarnie model napisał na mundurze „Pochylona”. Schemat
+  każe teraz pisać pozę po angielsku, a `facing` to enum (`FACING_DIRECTIONS`). Stary plan przetłumaczony
+  ręcznie (`data/pod_scripts/english_poses.json`, `english_plan.py`), przy nowym `encode` zrobi to Claude.
+  Na tym samym ziarnie kasyno wyraźnie lepsze (Sułtan bez żółtej mazi), winda spójniejsza.
+- **Sędzia odpadł.** Qwen2.5-VL z wag text encodera Qwen-Image (`judge_probe.py`, P(Yes) na pytanie
+  o czystość postaci) dawał 0,05-0,5 bez związku z jakością, kuchnię z cieniem ocenił wyżej niż czystą.
+  Wybieranie najlepszego z kilku ziaren tym sędzią nie ma sensu.
+- **Szersza maska (0,04) nie pomaga**, poza ręką selfie w aucie psuje grupę i bar.
+- **Co zostaje.** Pionowe cięcia, gdzie bliższa osoba zasłania dalszą postać (winda, góra), w kasynie
+  Bomba za Sułtanem w kawałkach, wynik dalej mocno zależy od ziarna.
+- **Warianty na `depth_v4en`, żaden nie wygrał** (paski: `variants_compare`, `layered_compare`,
+  `hands_compare`, skrypt `data/pod_scripts/run_variants.sh` podmienia jedną linię konfiguracji).
+  `context_ratio` 0,35 poprawia kuchnię i parking, psuje windę, bar i kasyno. `true_cfg_scale` 5 daje
+  prawie to samo co 4. Prompt bez „empty hands” (`hands_plan.py`): kuchnia i parking bez zmian, w barze
+  broda na pół twarzy. 60 kroków zamiast 40 (`steps_compare`): półtora raza dłużej, kasyno gorsze,
+  reszta prawie bez zmian. Każda zmiana przestawia szum, więc różnice są w skali rozrzutu ziaren.
+- **Skąd cięcia** (`mask_overlay`, kontury masek w kolejności malowania): maska bliższej osoby jest większa
+  od postaci, którą model w niej rysuje, a resztę maski LoRA wypełnia płaską mazią (szara plama po plecaku
+  w windzie, zielona łata nad turbanem w kasynie) albo ucina nią dalszą postać.
+- **Malowanie warstwami odpadło** (`layered_probe.py`, `layered_v1`): każda postać osobno na wyczyszczonym
+  zdjęciu, dalsze z maską sięgającą pod bliższe osoby, wycięcie `rembg` i składanie od najdalszej. Cięć
+  w windzie mniej, ale `rembg` zostawia maź jako część postaci, a Sułtan w barze wyszedł gorzej.
+
+## Malowanie postaci prosto w zdjęcie z głębią, 2026-10-17
+
+Wynik w `data/output/depth_v1/depicted`, paski porównawcze (oryginał | `cut_v8/scenes` | nowy) w
+`depth_v1/compare`. Sondy w `data/output/depth_probe` i `depth_probe2`.
+
+- **Nowy etap `transform depict INPUT OUT` zastępuje naklejki** (`paint` + `composite` + `scene`).
+  Maluje każdą osobę od najdalszej (mediana dysparycji pod maską) prosto w oryginalne zdjęcie:
+  Qwen-Image z LoRA postaci plus `InstantX/Qwen-Image-ControlNet-Union` na mapie głębi okna.
+  Inpainting jest ręczny (`QwenDepthPainter`): poza maską latenty co krok wracają do zaszumionego
+  oryginału (`scale_noise`), tak jak w `QwenImageInpaintPipeline`. Parametry w `[transform.depth_painting]`.
+- **Głębia tylko na początku i słabiej:** skala 0,6, `guidance_end` 0,5. Przy 1,0 wracały ludzkie głowy
+  i fotorealistyczne twarze, przy 0,6 na całym przebiegu głowy były zgniatane do ludzkiego kształtu,
+  przy 0,4 ciała się rozpadały. Głębia w obszarze głowy (głowa z planu poszerzona o 0,4 na boki i 0,5
+  w górę) jest rozmyta, żeby hełmy i turbany nie dziedziczyły ludzkiej czaszki.
+- **Maska to sylwetka poszerzona o 0,015 wysokości plus kopia podniesiona o 0,1** na nakrycia głowy.
+  Szersza (0,03) zostawiała ciemną aureolę człowieka.
+- **Prompt ma własny styl** (`build_depth_prompt`, „flat cartoon character with heavy black outlines
+  standing in a real photograph”), w planie pole `depth_prompt`. Stare plany go nie mają, `depth_v1`
+  powstał z `cut_v8` skryptem `data/pod_scripts/depict_from_cut_v8.py` (przepisuje plan, koduje prompty).
+  Rura w kuchni to prawdziwa rura do piwa ze zdjęcia, model ją słusznie zostawia.
+- **Torpeda dostała `salmon pink hair` w `appearance`**, bez tego w scenie gubiła włosy.
+- **Efekt.** Kuchnia, parking i zdjęcie grupowe wyraźnie lepsze od naklejek: postacie stoją w scenie,
+  trzymają rekwizyty z oryginału, nie ma cięć ani duchów. Bar przyzwoity. Źle wychodzą zbliżenia,
+  gdzie osoba zajmuje pół kadru: w aucie po brodaczu z selfie została płaska brązowa plama i Sułtan
+  rozmazany, w kasynie zza Sułtana wyłazi realistyczna twarz i palec, w windzie dolny blondyn zrobił
+  się samą brodą na mundurze. 27 osób maluje się w ok. 14 minut.
+- **Zbliżenia malujemy bez głębi** (`depth_v2`, sonda w `data/output/closeup_probe` z paskami okno |
+  maska | głębia | wynik w `<wariant>/steps`). Przy zbliżeniu mapa głębi to odcisk ludzkiej głowy, więc
+  każda skala głębi oddaje człowieka (0,9 najgorzej), a twarde krawędzie mapy dają płaskie panele.
+  Bez głębi (`close_up_conditioning_scale` 0) z kadrem w prompcie w aucie po raz pierwszy wychodzi Bomba,
+  w kasynie znika realistyczna twarz, w windzie dolny blondyn ma głowę w hełmie.
+- **Zbliżenie rozpoznaje się po głowie** (`CloseUpRule`): głowa z planu wysoka na co najmniej
+  `close_up_head_ratio` (0,25) zdjęcia, a bez głowy prostokąt na `close_up_area_ratio` (0,2) zdjęcia
+  i nie cała postać. Samo pole prostokąta myliło stojących w całości: kuchnia dostała gigantyczną głowę
+  z pianą, parking (rozłożone ręce, szeroki prostokąt) zielone panele (`depth_v2_before_fix` na podzie).
+- **Prompt niesie kadr** (`depth_framing`: close-up, full figure albo upper body) i mówi „inside”
+  zamiast „standing”, bo ludzie siedzą i robią selfie. Rozmycie głębi głowy wchodzi teraz płynnie,
+  twardy prostokąt rysował się na mapie i model malował wzdłuż niego.
+- **Co zostaje.** W aucie po prawej dalej brązowa plama pod mundurem, w kasynie palec fotografa
+  i zlany środek, w kuchni ciemny cień człowieka przy głowie.
+
+## Łuk w kasynie, 2026-10-13
 
 Wynik w `data/output/cut_v8` (z wtopieniem w `scenes/`), porównanie z `cut_v7`.
 

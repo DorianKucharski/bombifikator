@@ -18,10 +18,12 @@ from sharedkernel.utils.geometry import BoundingBox
 from sharedkernel.utils.paths import ensure_directory
 from transform.background_plate import render_plate
 from transform.character_blending import toned_into_scene, with_contact_shadow
-from transform.character_prompt import (build_character_prompt, build_scene_prompt, shows_whole_figure,
-                                        touches_bottom)
+from transform.character_prompt import (build_character_prompt, build_depth_prompt, build_scene_prompt,
+                                        CloseUpRule, depth_framing, shows_whole_figure, touches_bottom)
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
 from transform.depth_occlusion import nearer_than_person
+from transform.depth_painting import (DEPTH_NEGATIVE_PROMPT, control_image, found_head, head_region, matted,
+                                      paint_mask, softened_within)
 from transform.lama_inpainter import LamaInpainter
 from transform.painting_plan import PaintingTask, read_plan, write_plan
 from transform.head_locator import HeadLocator, isolated, on_white
@@ -33,11 +35,11 @@ from transform.person_detector import PersonDetector
 from transform.person_eraser import dilated, people_mask
 from transform.person_models import PersonInstance
 from transform.background_fill import FILL_NEGATIVE_PROMPT, FILL_PROMPT, hole_to_fill, refilled, with_residue_relaid
-from transform.qwen_painter import (EncodedPrompt, QwenBackgroundFiller, QwenEmbeddedPainter, QwenPromptEncoder,
-                                    QwenScenePainter)
+from transform.qwen_painter import (EncodedPrompt, QwenBackgroundFiller, QwenDepthPainter, QwenEmbeddedPainter,
+                                    QwenPromptEncoder, QwenScenePainter)
 from transform.scene_inpainting import grown_around, inpaint_window, pasted_back, window_image, window_mask
-from transform.transform_config import (CharacterLoraConfig, DescriptionConfig, MatchingConfig, RenderingConfig,
-                                        SegmentationConfig, TransformPaths)
+from transform.transform_config import (CharacterLoraConfig, DepthPaintingConfig, DescriptionConfig,
+                                        MatchingConfig, RenderingConfig, SegmentationConfig, TransformPaths)
 
 LOGGER = get_logger("transform.staged_transform")
 
@@ -48,6 +50,8 @@ RENDERS_DIR_NAME = "renders"
 MASKS_DIR_NAME = "masks"
 DEPTH_DIR_NAME = "depth"
 SCENES_DIR_NAME = "scenes"
+DEPICTED_DIR_NAME = "depicted"
+CLEARED_DIR_NAME = "cleared"
 _PHOTO_SUFFIXES = frozenset({".jpg", ".jpeg", ".png"})
 
 
@@ -96,6 +100,14 @@ def drawn_path(output_dir: Path, task: PaintingTask) -> Path:
 
 def scene_path(output_dir: Path, photo_stem: str) -> Path:
     return output_dir / SCENES_DIR_NAME / f"{photo_stem}.png"
+
+
+def depicted_path(output_dir: Path, photo_stem: str) -> Path:
+    return output_dir / DEPICTED_DIR_NAME / f"{photo_stem}.png"
+
+
+def cleared_path(output_dir: Path, photo_stem: str) -> Path:
+    return output_dir / CLEARED_DIR_NAME / f"{photo_stem}.png"
 
 
 def _write_masks(plans: tuple[_PhotoPlan, ...], output_dir: Path) -> None:
@@ -184,7 +196,7 @@ def _farthest_first(plan: _PhotoPlan) -> tuple[PersonInstance, ...]:
 
 def _painting_task(plan: _PhotoPlan, person: PersonInstance, characters: dict[str, Character],
                    loras: CharacterLoraConfig, rendering: RenderingConfig,
-                   heads: dict[tuple[str, int], BoundingBox]) -> PaintingTask | None:
+                   heads: dict[tuple[str, int], BoundingBox], close_up: CloseUpRule) -> PaintingTask | None:
     description = plan.descriptions[person.person_index]
     slug = best_choice(plan.choices[person.person_index], characters, description)
     if slug is None:
@@ -201,14 +213,17 @@ def _painting_task(plan: _PhotoPlan, person: PersonInstance, characters: dict[st
             box=person.box,
             prompt=build_character_prompt(description, subject, whole_figure),
             scene_prompt=build_scene_prompt(description, subject),
+            depth_prompt=build_depth_prompt(description, subject, depth_framing(
+                    person.box, heads.get((plan.image_path.stem, person.person_index)), plan.image.shape,
+                    close_up)),
             head=heads.get((plan.image_path.stem, person.person_index)),
     )
 
 
 def _painting_tasks(plans: tuple[_PhotoPlan, ...], characters: dict[str, Character], loras: CharacterLoraConfig,
-                    rendering: RenderingConfig,
-                    heads: dict[tuple[str, int], BoundingBox]) -> tuple[PaintingTask, ...]:
-    tasks = (_painting_task(plan, person, characters, loras, rendering, heads)
+                    rendering: RenderingConfig, heads: dict[tuple[str, int], BoundingBox],
+                    close_up: CloseUpRule) -> tuple[PaintingTask, ...]:
+    tasks = (_painting_task(plan, person, characters, loras, rendering, heads, close_up)
              for plan in plans for person in _farthest_first(plan))
     return tuple(task for task in tasks if task is not None)
 
@@ -229,7 +244,7 @@ def _trained_characters(paths: TransformPaths, matching: MatchingConfig,
 
 def encode_stage(input_dir: Path, output_dir: Path, paths: TransformPaths, segmentation: SegmentationConfig,
                  description: DescriptionConfig, matching: MatchingConfig, rendering: RenderingConfig,
-                 loras: CharacterLoraConfig) -> tuple[PaintingTask, ...]:
+                 loras: CharacterLoraConfig, depth: DepthPaintingConfig) -> tuple[PaintingTask, ...]:
     for directory in (output_dir, output_dir / PLATES_DIR_NAME, output_dir / RENDERS_DIR_NAME,
                       output_dir / MASKS_DIR_NAME, output_dir / DEPTH_DIR_NAME):
         ensure_directory(directory)
@@ -256,12 +271,14 @@ def encode_stage(input_dir: Path, output_dir: Path, paths: TransformPaths, segme
     _erase_people(plans, paths.weights_dir, rendering, output_dir)
     _write_masks(plans, output_dir)
     _write_depths(plans, output_dir)
-    tasks = _painting_tasks(plans, {character.slug: character for character in characters}, loras, rendering, heads)
+    tasks = _painting_tasks(plans, {character.slug: character for character in characters}, loras, rendering, heads,
+                            close_up_rule(rendering, depth))
     encoder = QwenPromptEncoder(rendering)
     LOGGER.info("prompt encoder on gpu: free_gb=%.1f", _free_gigabytes())
     encoded = {prompt: encoder.encode(prompt)
-               for prompt in (CHARACTER_NEGATIVE_PROMPT, FILL_PROMPT, FILL_NEGATIVE_PROMPT)
-               + tuple({prompt for task in tasks for prompt in (task.prompt, task.scene_prompt)})}
+               for prompt in (CHARACTER_NEGATIVE_PROMPT, FILL_PROMPT, FILL_NEGATIVE_PROMPT, DEPTH_NEGATIVE_PROMPT)
+               + tuple({prompt for task in tasks
+                        for prompt in (task.prompt, task.scene_prompt, task.depth_prompt)})}
     torch.save(encoded, output_dir / PROMPTS_FILE_NAME)
     write_plan(output_dir / PLAN_FILE_NAME, tasks)
     LOGGER.info("encoding finished: tasks=%d prompts=%d", len(tasks), len(encoded))
@@ -501,4 +518,112 @@ def scene_stage(output_dir: Path, loras: CharacterLoraConfig, rendering: Renderi
         cv2.imwrite(str(scene_path(output_dir, photo_stem)), scene)
         finished += 1
         LOGGER.info("scene finished: photo=%s people=%d", photo_stem, len(photo_tasks))
+    return finished
+
+
+def _farthest_tasks_first(tasks: tuple[PaintingTask, ...], disparity: numpy.ndarray,
+                          silhouettes: dict[int, numpy.ndarray]) -> tuple[PaintingTask, ...]:
+    def median_disparity(task: PaintingTask) -> float:
+        silhouette = silhouettes[task.person_index]
+        return float(numpy.median(disparity[silhouette])) if silhouette.any() else 0.0
+    return tuple(sorted(tasks, key=median_disparity))
+
+
+def close_up_rule(rendering: RenderingConfig, depth: DepthPaintingConfig) -> CloseUpRule:
+    return CloseUpRule(whole_figure_min_aspect=rendering.whole_figure_min_aspect,
+                       area_ratio=depth.close_up_area_ratio, head_ratio=depth.close_up_head_ratio)
+
+
+def depth_scale(task: PaintingTask, photo_shape: tuple[int, ...], rendering: RenderingConfig,
+                depth: DepthPaintingConfig) -> float:
+    if close_up_rule(rendering, depth).applies(task.box, task.head, photo_shape):
+        return depth.close_up_conditioning_scale
+    return depth.conditioning_scale
+
+
+def _cleared_photo(inpainter: LamaInpainter, photo: numpy.ndarray, tasks: tuple[PaintingTask, ...],
+                   output_dir: Path, rendering: RenderingConfig, depth: DepthPaintingConfig) -> numpy.ndarray:
+    people = numpy.zeros(photo.shape[:2], dtype=numpy.uint8)
+    for task in tasks:
+        people |= grown_around(_silhouette(output_dir, task, photo.shape[:2]), task.box, depth.clear_growth_ratio)
+    return with_people_removed(photo, render_plate(inpainter, photo, people, rendering), people,
+                               rendering.plate_feather_pixels)
+
+
+def _clear_people(photos: dict[str, Path], tasks_by_photo: dict[str, list[PaintingTask]], output_dir: Path,
+                  weights_dir: Path, rendering: RenderingConfig, depth: DepthPaintingConfig) -> None:
+    ensure_directory(output_dir / CLEARED_DIR_NAME)
+    inpainter = None
+    for photo_stem, photo_tasks in tasks_by_photo.items():
+        if photo_stem not in photos or cleared_path(output_dir, photo_stem).is_file():
+            continue
+        if inpainter is None:
+            inpainter = LamaInpainter(weights_dir, rendering.device)
+        photo = cv2.imread(str(photos[photo_stem]))
+        cleared = _cleared_photo(inpainter, photo, tuple(photo_tasks), output_dir, rendering, depth)
+        cv2.imwrite(str(cleared_path(output_dir, photo_stem)), cleared)
+        LOGGER.info("people cleared: photo=%s people=%d", photo_stem, len(photo_tasks))
+    del inpainter
+    _released()
+
+
+def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, cleared: numpy.ndarray,
+                    disparity: numpy.ndarray, tasks: tuple[PaintingTask, ...], encoded: dict[str, EncodedPrompt],
+                    output_dir: Path, rendering: RenderingConfig, depth: DepthPaintingConfig) -> numpy.ndarray:
+    photo_shape = cleared.shape
+    silhouettes = {task.person_index: _silhouette(output_dir, task, photo_shape[:2]) for task in tasks}
+    canvas = cleared
+    for task in _farthest_tasks_first(tasks, disparity, silhouettes):
+        mask = paint_mask(silhouettes[task.person_index], task.box, found_head(task.box, task.head, depth), depth)
+        window = inpaint_window(task.box, canvas.shape, depth.context_ratio, depth.render_pixels)
+        control = control_image(softened_within(disparity, head_region(task.box, task.head, photo_shape, depth)),
+                                window)
+        painter.use(task.slug)
+        LOGGER.info("painting with depth: photo=%s person=%d slug=%s window=%dx%d", task.photo_stem,
+                    task.person_index, task.slug, window.render_width, window.render_height)
+        painted = painter.paint(encoded[task.depth_prompt], encoded[DEPTH_NEGATIVE_PROMPT],
+                                window_image(canvas, window), window_mask(mask, window), control,
+                                depth_scale(task, photo_shape, rendering, depth), rendering.seed + task.person_index)
+        kept = matted(mask, remover.cut_out(painted)[:, :, 3], window, depth.min_matte_coverage)
+        LOGGER.info("leftover dropped: photo=%s person=%d fraction=%.2f", task.photo_stem, task.person_index,
+                    1.0 - kept.sum() / max(1, int((mask > 0).sum())))
+        canvas = pasted_back(canvas, painted, kept.astype(numpy.float32), window, depth.feather_pixels)
+        torch.cuda.empty_cache()
+    return canvas
+
+
+def depict_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: CharacterLoraConfig,
+                 rendering: RenderingConfig, depth: DepthPaintingConfig) -> int:
+    tasks = read_plan(output_dir / PLAN_FILE_NAME)
+    encoded: dict[str, EncodedPrompt] = torch.load(output_dir / PROMPTS_FILE_NAME, weights_only=False)
+    ensure_directory(output_dir / DEPICTED_DIR_NAME)
+    photos = {path.stem: path for path in _photo_paths(input_dir)}
+    tasks_by_photo: dict[str, list[PaintingTask]] = {}
+    for task in tasks:
+        tasks_by_photo.setdefault(task.photo_stem, []).append(task)
+    _clear_people(photos, tasks_by_photo, output_dir, weights_dir, rendering, depth)
+    painter = None
+    remover = None
+    finished = 0
+    for photo_stem, photo_tasks in tasks_by_photo.items():
+        if depicted_path(output_dir, photo_stem).is_file():
+            LOGGER.info("depicted photo reused: photo=%s", photo_stem)
+            continue
+        cleared = cv2.imread(str(cleared_path(output_dir, photo_stem)))
+        if cleared is None:
+            LOGGER.warning("input photo missing: photo=%s dir=%s", photo_stem, input_dir)
+            continue
+        disparity = _disparity(output_dir, photo_stem, cleared.shape[:2])
+        if disparity is None:
+            LOGGER.warning("depth missing, run 'transform encode' first: photo=%s", photo_stem)
+            continue
+        if painter is None:
+            painter = QwenDepthPainter(rendering, depth, loras.restricted_to(
+                    frozenset(task.slug for task in tasks)).characters)
+            remover = BackgroundRemover(depth.matte_model, depth.matte_on_cpu)
+        depicted = _depicted_photo(painter, remover, cleared, disparity, tuple(photo_tasks), encoded, output_dir,
+                                   rendering, depth)
+        cv2.imwrite(str(depicted_path(output_dir, photo_stem)), depicted)
+        finished += 1
+        LOGGER.info("depicted photo finished: photo=%s people=%d", photo_stem, len(photo_tasks))
     return finished

@@ -28,7 +28,7 @@ _DESCRIPTION = PersonDescription(
         build_description="krepy mezczyzna",
         outfit="mundur wojskowy",
         pose="stoi na wprost",
-        facing="do kamery",
+        facing="the camera",
         notable_features=("broda",),
 )
 

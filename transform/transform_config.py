@@ -183,6 +183,53 @@ class RenderingConfig:
 
 
 @dataclass(frozen=True)
+class DepthPaintingConfig:
+    controlnet_id: str
+    render_pixels: int
+    conditioning_scale: float
+    guidance_end: float
+    context_ratio: float
+    mask_growth_ratio: float
+    clear_growth_ratio: float
+    headroom_ratio: float
+    head_side_ratio: float
+    head_rise_ratio: float
+    missing_head_ratio: float
+    feather_pixels: int
+    close_up_area_ratio: float
+    close_up_head_ratio: float
+    close_up_conditioning_scale: float
+    matte_model: str
+    matte_on_cpu: bool
+    min_matte_coverage: float
+
+    @classmethod
+    def from_config_provider(cls, config_provider: ConfigProvider) -> "DepthPaintingConfig":
+        return cls(
+                controlnet_id=config_provider.get_str("transform.depth_painting.controlnet_id",
+                                                      "InstantX/Qwen-Image-ControlNet-Union"),
+                render_pixels=config_provider.get_int("transform.depth_painting.render_pixels", 1328),
+                conditioning_scale=config_provider.get_float("transform.depth_painting.conditioning_scale", 0.6),
+                guidance_end=config_provider.get_float("transform.depth_painting.guidance_end", 0.5),
+                context_ratio=config_provider.get_float("transform.depth_painting.context_ratio", 0.2),
+                mask_growth_ratio=config_provider.get_float("transform.depth_painting.mask_growth_ratio", 0.015),
+                clear_growth_ratio=config_provider.get_float("transform.depth_painting.clear_growth_ratio", 0.03),
+                headroom_ratio=config_provider.get_float("transform.depth_painting.headroom_ratio", 0.1),
+                head_side_ratio=config_provider.get_float("transform.depth_painting.head_side_ratio", 0.4),
+                head_rise_ratio=config_provider.get_float("transform.depth_painting.head_rise_ratio", 0.5),
+                missing_head_ratio=config_provider.get_float("transform.depth_painting.missing_head_ratio", 0.2),
+                feather_pixels=config_provider.get_int("transform.depth_painting.feather_pixels", 15),
+                close_up_area_ratio=config_provider.get_float("transform.depth_painting.close_up_area_ratio", 0.2),
+                close_up_head_ratio=config_provider.get_float("transform.depth_painting.close_up_head_ratio", 0.25),
+                close_up_conditioning_scale=config_provider.get_float(
+                        "transform.depth_painting.close_up_conditioning_scale", 0.0),
+                matte_model=config_provider.get_str("transform.depth_painting.matte_model", "birefnet-general"),
+                matte_on_cpu=config_provider.get_bool("transform.depth_painting.matte_on_cpu", True),
+                min_matte_coverage=config_provider.get_float("transform.depth_painting.min_matte_coverage", 0.4),
+        )
+
+
+@dataclass(frozen=True)
 class TrainedCharacter:
     slug: str
     token: str

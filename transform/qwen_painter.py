@@ -4,17 +4,19 @@ from dataclasses import dataclass
 import cv2
 import numpy
 import torch
-from diffusers import QwenImageInpaintPipeline, QwenImagePipeline, QwenImageTransformer2DModel
+from diffusers import (QwenImageControlNetModel, QwenImageControlNetPipeline, QwenImageInpaintPipeline,
+                       QwenImagePipeline, QwenImageTransformer2DModel)
 from PIL import Image
 
 from reference_builder.torch_device import resolve_device
 from sharedkernel.logger import get_logger
 from transform.render_size import render_size
-from transform.transform_config import RenderingConfig, TrainedCharacter
+from transform.transform_config import DepthPaintingConfig, RenderingConfig, TrainedCharacter
 
 LOGGER = get_logger("transform.qwen_painter")
 
 _AI_TOOLKIT_LORA_PREFIX = "diffusion_model"
+_LATENT_PATCH = 16
 
 
 def _to_bgr(image: Image.Image) -> numpy.ndarray:
@@ -209,5 +211,79 @@ class QwenScenePainter:
                 num_inference_steps=self._config.inference_steps,
                 true_cfg_scale=self._config.true_cfg_scale,
                 generator=torch.Generator(device=self._device).manual_seed(seed),
+        ).images[0]
+        return _to_bgr(painted)
+
+
+class QwenDepthPainter:
+    def __init__(self, config: RenderingConfig, depth: DepthPaintingConfig,
+                 characters: tuple[TrainedCharacter, ...]) -> None:
+        self._config = config
+        self._depth = depth
+        self._device = resolve_device(config.device)
+        transformer, self._adapters = _transformer_with(config, characters)
+        controlnet = QwenImageControlNetModel.from_pretrained(depth.controlnet_id, torch_dtype=torch.bfloat16)
+        self._pipeline = QwenImageControlNetPipeline.from_pretrained(
+                config.base_model_id, transformer=transformer, controlnet=controlnet, text_encoder=None,
+                tokenizer=None, torch_dtype=torch.bfloat16)
+        self._pipeline.set_progress_bar_config(disable=True)
+        self._pipeline.vae.enable_tiling()
+        for module in (self._pipeline.transformer, self._pipeline.controlnet, self._pipeline.vae):
+            module.to(self._device)
+        LOGGER.info("depth painter loaded: controlnet=%s characters=%d device=%s", depth.controlnet_id,
+                    len(characters), self._device)
+
+    def use(self, slug: str) -> None:
+        self._adapters.activate(slug)
+
+    @torch.inference_mode()
+    def _packed_latents(self, scene: numpy.ndarray) -> torch.Tensor:
+        vae = self._pipeline.vae
+        height, width = scene.shape[:2]
+        pixels = self._pipeline.image_processor.preprocess(_to_rgb_image(scene), height=height, width=width)
+        latents = vae.encode(pixels.unsqueeze(2).to(self._device, torch.bfloat16)).latent_dist.mode()
+        mean = torch.tensor(vae.config.latents_mean).view(1, vae.config.z_dim, 1, 1, 1).to(latents)
+        std = torch.tensor(vae.config.latents_std).view(1, vae.config.z_dim, 1, 1, 1).to(latents)
+        normalised = (latents - mean) / std
+        return self._pipeline._pack_latents(normalised, 1, vae.config.z_dim, normalised.shape[3],
+                                            normalised.shape[4])
+
+    def _latent_mask(self, mask: numpy.ndarray, like: torch.Tensor) -> torch.Tensor:
+        height, width = mask.shape[:2]
+        shrunk = cv2.resize(mask.astype(numpy.float32), (width // _LATENT_PATCH, height // _LATENT_PATCH),
+                            interpolation=cv2.INTER_AREA)
+        return torch.from_numpy((shrunk > 0).astype(numpy.float32)).reshape(1, -1, 1).to(like)
+
+    def paint(self, positive: EncodedPrompt, negative: EncodedPrompt, scene: numpy.ndarray, mask: numpy.ndarray,
+              control: numpy.ndarray, conditioning_scale: float, seed: int) -> numpy.ndarray:
+        height, width = scene.shape[:2]
+        original = self._packed_latents(scene)
+        generator = torch.Generator(device=self._device).manual_seed(seed)
+        noise = torch.randn(original.shape, generator=generator, device=self._device, dtype=original.dtype)
+        painted_area = self._latent_mask(mask, original)
+
+        def kept_outside_mask(pipeline: QwenImageControlNetPipeline, index: int, timestep: torch.Tensor,
+                              tensors: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+            timesteps = pipeline.scheduler.timesteps
+            background = original if index >= len(timesteps) - 1 else pipeline.scheduler.scale_noise(
+                    original, timesteps[index + 1:index + 2], noise)
+            return {"latents": (1 - painted_area) * background + painted_area * tensors["latents"]}
+
+        positive_on_device, negative_on_device = positive.on(self._device), negative.on(self._device)
+        painted = self._pipeline(
+                prompt_embeds=positive_on_device.embeds,
+                prompt_embeds_mask=positive_on_device.mask,
+                negative_prompt_embeds=negative_on_device.embeds,
+                negative_prompt_embeds_mask=negative_on_device.mask,
+                control_image=Image.fromarray(control),
+                controlnet_conditioning_scale=conditioning_scale,
+                control_guidance_end=self._depth.guidance_end,
+                width=width,
+                height=height,
+                num_inference_steps=self._config.inference_steps,
+                true_cfg_scale=self._config.true_cfg_scale,
+                latents=noise.clone(),
+                callback_on_step_end=kept_outside_mask,
+                generator=generator,
         ).images[0]
         return _to_bgr(painted)

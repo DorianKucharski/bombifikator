@@ -15,7 +15,8 @@ _SYSTEM_PROMPT_HEADER = """You describe one person on a photograph and pick the 
 animated series Kapitan Bomba that should replace them.
 
 You receive the whole photograph and then a close-up of the person. Describe only that person, the one shown in \
-the close-up. Write every free-text field in Polish.
+the close-up. Write the pose in English, it goes straight into an image prompt. Write every other free-text \
+field in Polish.
 
 Judge only what you can see. Never guess an identity, never name a real person, never describe anything the \
 photograph does not show. Prefer a short empty answer over an invented detail.

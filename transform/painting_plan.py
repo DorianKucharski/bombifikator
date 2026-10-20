@@ -19,6 +19,7 @@ class PaintingTask:
     box: BoundingBox
     prompt: str
     scene_prompt: str
+    depth_prompt: str
     head: BoundingBox | None = None
 
 
@@ -40,6 +41,7 @@ def _to_document(task: PaintingTask) -> dict[str, Any]:
         "box": _corners(task.box),
         "prompt": task.prompt,
         "scene_prompt": task.scene_prompt,
+        "depth_prompt": task.depth_prompt,
         **head,
     }
 
@@ -52,6 +54,7 @@ def _to_task(document: dict[str, Any]) -> PaintingTask:
             box=_box(document["box"]),
             prompt=document["prompt"],
             scene_prompt=document["scene_prompt"],
+            depth_prompt=document["depth_prompt"],
             head=_box(document["head"]) if "head" in document else None,
     )
 

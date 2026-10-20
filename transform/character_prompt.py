@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from codex.character_models import PersonDescription
 from codex.drawing_style import STYLE_PHRASE
 from sharedkernel.utils.geometry import BoundingBox
@@ -30,3 +32,36 @@ SCENE_STYLE_PHRASE = ("cartoon character with black outlines standing inside a r
 
 def build_scene_prompt(description: PersonDescription, subject: str) -> str:
     return f"{subject}, {description.pose}, facing {description.facing}, empty hands, {SCENE_STYLE_PHRASE}"
+
+
+DEPTH_STYLE_PHRASE = "flat cartoon character with heavy black outlines inside a real photograph"
+CLOSE_UP_PHRASE = "close-up of the head and shoulders"
+DEPTH_UPPER_BODY_PHRASE = "upper body"
+
+
+@dataclass(frozen=True)
+class CloseUpRule:
+    whole_figure_min_aspect: float
+    area_ratio: float
+    head_ratio: float
+
+    def applies(self, box: BoundingBox, head: BoundingBox | None, photo_shape: tuple[int, ...]) -> bool:
+        photo_height, photo_width = photo_shape[:2]
+        if head is not None:
+            return head.height >= self.head_ratio * photo_height
+        large = box.width * box.height >= self.area_ratio * photo_width * photo_height
+        return large and not shows_whole_figure(box, photo_height, self.whole_figure_min_aspect)
+
+
+def depth_framing(box: BoundingBox, head: BoundingBox | None, photo_shape: tuple[int, ...],
+                  close_up: CloseUpRule) -> str:
+    if close_up.applies(box, head, photo_shape):
+        return CLOSE_UP_PHRASE
+    if shows_whole_figure(box, photo_shape[0], close_up.whole_figure_min_aspect):
+        return WHOLE_FIGURE_PHRASE
+    return DEPTH_UPPER_BODY_PHRASE
+
+
+def build_depth_prompt(description: PersonDescription, subject: str, framing: str) -> str:
+    return (f"{subject}, {description.pose}, facing {description.facing}, {framing}, empty hands, "
+            f"{DEPTH_STYLE_PHRASE}")
