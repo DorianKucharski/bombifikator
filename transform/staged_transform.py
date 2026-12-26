@@ -22,8 +22,8 @@ from transform.character_prompt import (build_character_prompt, build_depth_prom
                                         CloseUpRule, depth_framing, shows_whole_figure, touches_bottom)
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
 from transform.depth_occlusion import nearer_than_person
-from transform.depth_painting import (DEPTH_NEGATIVE_PROMPT, control_image, found_head, head_region,
-                                      kept_off_farther, matted, owned_by_nearer, paint_mask, softened_within)
+from transform.depth_painting import (DEPTH_NEGATIVE_PROMPT, control_image, found_head, head_region, matted,
+                                      owned_by_nearer, paint_mask, softened_within)
 from transform.lama_inpainter import LamaInpainter
 from transform.painting_plan import PaintingTask, read_plan, write_plan
 from transform.head_locator import HeadLocator, isolated, on_white
@@ -576,8 +576,7 @@ def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, clear
     owned = owned_by_nearer(tuple(silhouettes[task.person_index] for task in ordered))
     canvas = cleared
     for rank, task in enumerate(ordered):
-        mask = kept_off_farther(paint_mask(owned[rank], task.box, found_head(task.box, task.head, depth), depth),
-                                owned[rank], owned[:rank])
+        mask = paint_mask(owned[rank], task.box, found_head(task.box, task.head, depth), depth)
         window = inpaint_window(task.box, canvas.shape, depth.context_ratio, depth.render_pixels)
         control = control_image(softened_within(disparity, head_region(task.box, task.head, photo_shape, depth)),
                                 window)

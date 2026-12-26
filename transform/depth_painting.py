@@ -44,12 +44,6 @@ def owned_by_nearer(silhouettes_farthest_first: tuple[numpy.ndarray, ...]) -> tu
                  for rank, silhouette in enumerate(silhouettes_farthest_first))
 
 
-def kept_off_farther(mask: numpy.ndarray, silhouette: numpy.ndarray,
-                     farther_silhouettes: tuple[numpy.ndarray, ...]) -> numpy.ndarray:
-    reaching_into_farther = _covered_by(mask.shape, farther_silhouettes) & ~(silhouette > 0)
-    return numpy.where(reaching_into_farther, 0, mask).astype(mask.dtype)
-
-
 def found_head(person: BoundingBox, head: BoundingBox | None, config: DepthPaintingConfig) -> BoundingBox:
     if head is not None:
         return head
