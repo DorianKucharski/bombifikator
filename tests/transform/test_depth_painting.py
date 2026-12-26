@@ -6,7 +6,8 @@ import numpy
 
 from sharedkernel.utils.geometry import BoundingBox
 from transform.character_prompt import CLOSE_UP_PHRASE, CloseUpRule, depth_framing
-from transform.depth_painting import control_image, head_region, lifted, matted, paint_mask, softened_within
+from transform.depth_painting import (control_image, head_region, kept_off_farther, lifted, matted,
+                                      owned_by_nearer, paint_mask, softened_within)
 from transform.scene_inpainting import InpaintWindow, inpaint_window
 from transform.transform_config import DepthPaintingConfig
 
@@ -56,6 +57,46 @@ class TestPaintMask(unittest.TestCase):
         mask = paint_mask(_silhouette(), _PERSON, _HEAD, _CONFIG)
         self.assertTrue(mask[200, _PERSON.left - 1])
         self.assertFalse(mask[200, _PERSON.left - 10])
+
+
+def _boxed(top: int, left: int, bottom: int, right: int) -> numpy.ndarray:
+    silhouette = numpy.zeros((400, 200), dtype=bool)
+    silhouette[top:bottom, left:right] = True
+    return silhouette
+
+
+class TestOwnedByNearer(unittest.TestCase):
+
+    def test_a_pixel_claimed_by_two_people_goes_to_the_nearer_one(self) -> None:
+        farther, nearer = owned_by_nearer((_boxed(0, 0, 100, 100), _boxed(50, 50, 150, 150)))
+        self.assertFalse(farther[75, 75])
+        self.assertTrue(nearer[75, 75])
+
+    def test_the_farther_person_keeps_the_pixels_nobody_else_claims(self) -> None:
+        farther, _ = owned_by_nearer((_boxed(0, 0, 100, 100), _boxed(50, 50, 150, 150)))
+        self.assertTrue(farther[25, 25])
+
+    def test_people_who_do_not_touch_keep_their_whole_silhouettes(self) -> None:
+        silhouettes = (_boxed(0, 0, 50, 50), _boxed(100, 100, 150, 150))
+        owned = owned_by_nearer(silhouettes)
+        self.assertTrue(all((kept == silhouette).all() for kept, silhouette in zip(owned, silhouettes)))
+
+
+class TestKeptOffFarther(unittest.TestCase):
+
+    def test_the_headroom_stops_at_a_farther_silhouette(self) -> None:
+        farther = _boxed(_PERSON.top - 30, 60, _PERSON.top, 120)
+        mask = kept_off_farther(paint_mask(_silhouette(), _PERSON, _HEAD, _CONFIG), _silhouette(), (farther,))
+        self.assertFalse(mask[_PERSON.top - 18, 90])
+
+    def test_the_own_silhouette_is_never_removed(self) -> None:
+        farther = _boxed(_PERSON.top, _PERSON.left, _PERSON.top + 50, _PERSON.right)
+        mask = kept_off_farther(paint_mask(_silhouette(), _PERSON, _HEAD, _CONFIG), _silhouette(), (farther,))
+        self.assertTrue(mask[_silhouette()].all())
+
+    def test_a_person_with_nobody_behind_keeps_the_old_mask(self) -> None:
+        mask = paint_mask(_silhouette(), _PERSON, _HEAD, _CONFIG)
+        self.assertTrue((kept_off_farther(mask, _silhouette(), ()) == mask).all())
 
 
 class TestHeadRegion(unittest.TestCase):

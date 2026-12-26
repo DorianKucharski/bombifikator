@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import functools
+
 import cv2
 import numpy
 
@@ -30,6 +32,22 @@ def paint_mask(silhouette: numpy.ndarray, person: BoundingBox, head: BoundingBox
     headroom = numpy.zeros_like(grown)
     headroom[:, head.left:head.right] = raised[:, head.left:head.right]
     return numpy.maximum(grown, headroom)
+
+
+def _covered_by(shape: tuple[int, ...], silhouettes: tuple[numpy.ndarray, ...]) -> numpy.ndarray:
+    return functools.reduce(numpy.logical_or, (silhouette > 0 for silhouette in silhouettes),
+                            numpy.zeros(shape, dtype=bool))
+
+
+def owned_by_nearer(silhouettes_farthest_first: tuple[numpy.ndarray, ...]) -> tuple[numpy.ndarray, ...]:
+    return tuple((silhouette > 0) & ~_covered_by(silhouette.shape, silhouettes_farthest_first[rank + 1:])
+                 for rank, silhouette in enumerate(silhouettes_farthest_first))
+
+
+def kept_off_farther(mask: numpy.ndarray, silhouette: numpy.ndarray,
+                     farther_silhouettes: tuple[numpy.ndarray, ...]) -> numpy.ndarray:
+    reaching_into_farther = _covered_by(mask.shape, farther_silhouettes) & ~(silhouette > 0)
+    return numpy.where(reaching_into_farther, 0, mask).astype(mask.dtype)
 
 
 def found_head(person: BoundingBox, head: BoundingBox | None, config: DepthPaintingConfig) -> BoundingBox:
