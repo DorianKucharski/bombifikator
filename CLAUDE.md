@@ -21,6 +21,21 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 
 Najlepszy wynik w `data/output/matte_v1/depicted` (pasek `matte_compare`: oryginał | `depth_v4en` | `matte_v1`).
 
+- **Dwa przełączniki do sprawdzenia na podzie (2026-12-27, SHI-266), oba domyślnie wyłączone.**
+  `head_area_mask` w `[transform.depth_painting]`: zamiast pasa kolumn głowy maska dostaje wypełniony
+  prostokąt wokół głowy (`found_head`), szerszy o `head_side_ratio` szerokości głowy z każdej strony,
+  podniesiony o `headroom_ratio` wysokości osoby i kończący się na dole głowy. Ma usunąć pionowe cięcia
+  hełmów w windzie. `second_clear`: po pierwszym LaMa szukamy w obszarze czyszczenia płaskich szarych plam
+  ciemniejszych o ponad 30 od prawdziwego zdjęcia wokół (progi `residue_*`) i czyścimy drugi raz tylko je.
+  Plama liczy się w całości, gdy choć jej część leży blisko prawdziwego zdjęcia. Samo „płaskie i szare”
+  łapało 70% maski w barze i 97% w windzie, bo tak wygląda zwykłe wypełnienie LaMa. Na zapisanych `cleared/`
+  z `overlap_old_s7` teraz bar 31%, winda 4%, reszta 2–9%. Gdy plamy zajmą ponad 40% obszaru, drugiego
+  czyszczenia nie ma: tak jest w kasynie (45%, cała maź pod dużą grupą). Ma usunąć szarą maź za osobą 4 w barze na 7, pewność
+  niska. `cleared/` to obraz po obu przebiegach, więc `transform cleanup` dalej się zgadza, ale `depict`
+  bierze gotowy `cleared/`, więc drugie czyszczenie działa tylko w nowym katalogu. Powtórka `cleanup` po
+  przebiegu z `head_area_mask` potrzebuje tego samego przełącznika. Oba nieudowodnione, dopóki pod ich nie
+  sprawdzi. Włączenie bez zmiany kodu: `BOMBIFIKATOR_TRANSFORM_DEPTH_PAINTING_HEAD_AREA_MASK=true`,
+  `BOMBIFIKATOR_TRANSFORM_DEPTH_PAINTING_SECOND_CLEAR=true` albo kopia `config/config.toml` podana w `--config`.
 - **Szare łaty po ostatniej postaci (2026-12-27, SHI-220).** `patch_cleanup.py` bierze tylko zmienione
   piksele w sumie masek malowania. Z brzegu zdjęcia zalewamy obszar do czarnej kreski (jasność poniżej 40,
   poszerzenie o 3 px). To chroni wnętrza hełmów. Szukamy spójnych plam od 2500 px z odchyleniem jasności
@@ -845,6 +860,10 @@ Obowiązuje `~/.claude/CLAUDE.md` w całości. Dodatkowo:
 ## Wspólna próba trzech poprawek (SHI-268)
 
 Dopiero po zgodzie na koszt, w osobnym zadaniu, na własnym nowym podzie z kodem po PR #5 i #6.
+Wariant `combined` włącza `head_area_mask` i `second_clear` z PR #6 oraz `two_pass_close_up` z PR #5.
+Najpierw LaMa usuwa ludzi i ewentualne szare plamy. Oba przebiegi malowania zbliżenia
+korzystają z tej samej poszerzonej maski głowy. Domyślnie wszystkie trzy opcje są wyłączone.
+
 Limit **25 USD**. Do kalkulacji przyjmuję maksymalną stawkę 3 USD/h za A100 80 GB razem z dyskiem.
 Sprawdź ofertę przed startem. Przy wyższej stawce przelicz plan przed wynajmem.
 

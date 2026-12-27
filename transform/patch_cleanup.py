@@ -13,10 +13,10 @@ def _outside_outlines(dark: numpy.ndarray, gap: int) -> numpy.ndarray:
     return padded[1:-1, 1:-1] == 2
 
 
-def _flat(grey: numpy.ndarray, config: CleanupConfig) -> numpy.ndarray:
-    window = (config.window_pixels, config.window_pixels)
+def flat_within(grey: numpy.ndarray, window_pixels: int, max_deviation: float) -> numpy.ndarray:
+    window = (window_pixels, window_pixels)
     variance = cv2.blur(grey * grey, window) - cv2.blur(grey, window) ** 2
-    return variance < config.max_deviation ** 2
+    return variance < max_deviation ** 2
 
 
 def _outline_limit(brightness: float, spread: float, config: CleanupConfig) -> float:
@@ -54,7 +54,7 @@ def flat_patches(photo: numpy.ndarray, painted: numpy.ndarray, config: CleanupCo
     outside = _outside_outlines(dark, radius // 3)
     eligible = outside & (painted > 0) & (spread < config.max_channel_spread)
     eligible &= (grey >= config.min_grey) & (grey <= config.max_grey)
-    candidates = eligible & _flat(grey, config)
+    candidates = eligible & flat_within(grey, config.window_pixels, config.max_deviation)
     near = cv2.dilate(dark, None, iterations=radius + radius // 2)
     regions = _open_regions(candidates, grey, spread, near, config)
     return _grown(regions, eligible, radius)

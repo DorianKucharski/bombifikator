@@ -14,7 +14,7 @@ from scripts.combined_strips import strip
 from sharedkernel.config_provider import ConfigProvider
 from sharedkernel.utils.geometry import BoundingBox
 from transform.painting_plan import PaintingTask, read_plan, write_plan
-from transform.transform_config import CleanupConfig, RenderingConfig
+from transform.transform_config import CleanupConfig, DepthPaintingConfig, RenderingConfig
 
 
 class CombinedProbeTest(unittest.TestCase):
@@ -53,7 +53,8 @@ class CombinedProbeTest(unittest.TestCase):
             with patch.dict(os.environ, step.environment()):
                 self.assertEqual(step.seed, RenderingConfig.from_config_provider(provider).seed)
                 self.assertFalse(CleanupConfig.from_config_provider(provider).during_depict)
-                enabled = [key for key in keys if provider.get_bool(f"transform.depth_painting.{key}")]
+                depth = DepthPaintingConfig.from_config_provider(provider)
+                enabled = [key for key in keys if getattr(depth, key)]
                 expected = {"head_area": [keys[0]], "second_clear": [keys[1]], "two_pass": [keys[2]],
                             "combined": list(keys)}
                 self.assertEqual(expected[step.variant], enabled)

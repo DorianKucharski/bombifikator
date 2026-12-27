@@ -28,10 +28,21 @@ def lifted(mask: numpy.ndarray, rows: int) -> numpy.ndarray:
 def paint_mask(silhouette: numpy.ndarray, person: BoundingBox, head: BoundingBox,
                config: DepthPaintingConfig) -> numpy.ndarray:
     grown = grown_around(silhouette, person, config.mask_growth_ratio)
-    raised = lifted(grown, int(person.height * config.headroom_ratio))
+    rise = int(person.height * config.headroom_ratio)
     headroom = numpy.zeros_like(grown)
+    if config.head_area_mask:
+        area = head_area(head, rise, grown.shape, config)
+        headroom[area.top:area.bottom, area.left:area.right] = 1
+        return numpy.maximum(grown, headroom)
+    raised = lifted(grown, rise)
     headroom[:, head.left:head.right] = raised[:, head.left:head.right]
     return numpy.maximum(grown, headroom)
+
+
+def head_area(head: BoundingBox, rise: int, shape: tuple[int, ...], config: DepthPaintingConfig) -> BoundingBox:
+    side = int(head.width * config.head_side_ratio)
+    return BoundingBox(left=max(0, head.left - side), top=max(0, head.top - rise),
+                       right=min(shape[1], head.right + side), bottom=min(shape[0], head.bottom))
 
 
 def _covered_by(shape: tuple[int, ...], silhouettes: tuple[numpy.ndarray, ...]) -> numpy.ndarray:
