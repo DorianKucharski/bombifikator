@@ -148,6 +148,11 @@ Wynik w `data/output/depth_v1/depicted`, paski porównawcze (oryginał | `cut_v8
   `close_up_head_ratio` (0,25) zdjęcia, a bez głowy prostokąt na `close_up_area_ratio` (0,2) zdjęcia
   i nie cała postać. Samo pole prostokąta myliło stojących w całości: kuchnia dostała gigantyczną głowę
   z pianą, parking (rozłożone ręce, szeroki prostokąt) zielone panele (`depth_v2_before_fix` na podzie).
+- **Próba malowania zbliżeń w dwóch przebiegach** jest domyślnie wyłączona. W sekcji
+  `[transform.depth_painting]` ustaw `two_pass_close_up = true`. Najpierw model maluje postać
+  w szerszym oknie z szarym marginesem poza zdjęciem. Cel to głowa na 15% wysokości okna
+  (`target_head_ratio`). Potem model dopracowuje powiększony wycinek w tej samej masce
+  (`refine_strength = 0.35`, wartość 0 pomija drugi przebieg). Jakość sprawdzimy dopiero na podzie.
 - **Prompt niesie kadr** (`depth_framing`: close-up, full figure albo upper body) i mówi „inside”
   zamiast „standing”, bo ludzie siedzą i robią selfie. Rozmycie głębi głowy wchodzi teraz płynnie,
   twardy prostokąt rysował się na mapie i model malował wzdłuż niego.
