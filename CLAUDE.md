@@ -842,3 +842,70 @@ Obowiązuje `~/.claude/CLAUDE.md` w całości. Dodatkowo:
 - Logowanie leniwe, `%s`, nigdy f-stringi w wywołaniu loggera.
 - `data/` jest w `.gitignore`. Nic z niego nie trafia do repo.
 - Wirtualne środowisko: `.venv/`, zależności w `requirements.txt`.
+## Wspólna próba trzech poprawek (SHI-268)
+
+Dopiero po zgodzie na koszt, w osobnym zadaniu, na własnym nowym podzie z kodem po PR #5 i #6.
+Limit **25 USD**. Do kalkulacji przyjmuję maksymalną stawkę 3 USD/h za A100 80 GB razem z dyskiem.
+Sprawdź ofertę przed startem. Przy wyższej stawce przelicz plan przed wynajmem.
+
+| Etap | Czas | USD |
+| --- | ---: | ---: |
+| Synchronizacja, instalacja i pobranie wag raz | 1 h | 3,00 |
+| head_area, wszystkie 7 zdjęć na 42 i 7 | 2 h | 6,00 |
+| second_clear, tylko bar na 42 i 7 | 35 min | 1,75 |
+| two_pass, wszystkie zdjęcia ze zbliżeniami na 42 i 7 | 1 h 45 min | 5,25 |
+| **Razem bez opcji** | **5 h 20 min** | **16,00** |
+| Opcjonalnie combined, wszystkie 7 na 42 i 7 | 2 h 30 min | 7,50 |
+| **Razem z opcją** | **7 h 50 min** | **23,50** |
+
+Przy BiRefNet na CPU komplet 27 osób zajmował ok. godziny na ziarno. Bar to 7 osób,
+czyli 2 × 60 × 7/27 ≈ 31 min plus zapas na LaMa i ładowanie. Poza barem nie mamy takiego
+ducha pod lampą, więc kolejne 90 min na sam drugi przebieg nie są warte kosztu.
+W planie z overlap_new_s42 reguła CloseUpRule wskazuje 9 osób na 4 zdjęciach
+(auto, kasyno, winda i bar). Malujemy wszystkie 19 osób z tych zdjęć. PR #5 dodaje
+14 kroków do 40 na zbliżenie i dodatkowe kodowanie oraz dekodowanie VAE.
+Daje to orientacyjnie 2 × 60 × (19 + 9 × 0,35)/27 ≈ 98 min, a dla combined
+2 × 60 × (27 + 9 × 0,35)/27 ≈ 134 min. W tabeli doliczam zapas. To szacunki.
+
+1. Lokalnie sprawdź komplet wejść w data/input, bazę data/output/cleanup_v2/s{42,7}/depicted
+   i zaufany zapis kodowania. Sułtan pozostaje iskaren_v1. Bez treningu i ponownego renderu bazy.
+   Ustaw POD na alias własnego poda. Z katalogu projektu wykonaj
+
+   ```bash
+   export POD
+   bash scripts/sync_pod.sh
+   src=data/output/overlap_new_s42
+   rsync -rlt "$src"/{plan.toml,prompts.pt,masks,depth} "$POD:/root/bombifikator/data/input_encoded/"
+   ssh "$POD" 'cd /root/bombifikator && bash scripts/bootstrap_pod.sh'
+   ```
+
+2. Na podzie uruchom poniższe polecenia. W tym planie tylko bar ma siedem osób.
+   Sprawdź prefiks lokalnie przed startem. Do ostatniego polecenia można dopisać
+   `--combined`, jeśli chcemy też sprawdzić współdziałanie poprawek.
+
+   ```bash
+   cd /root/bombifikator
+   export HF_HOME=/root/hf
+   bar=$(grep '^photo_stem =' data/input_encoded/plan.toml | cut -d '"' -f2 | sort | uniq -c | awk '$1 == 7 {print $2}')
+   .venv/bin/python -m scripts.run_combined_probe data/input_encoded --bar-prefix "$bar" --minutes 420
+   ```
+
+   25 USD wystarcza na 500 min. Domyślne 420 min zostawia 60 min na przygotowanie i 20 na
+   odbiór oraz zamknięcie. Po dłuższym przygotowaniu lub wznowieniu podaj pozostałe minuty
+   (500 minus cały opłacony czas i 20 min rezerwy). Skrypt nie zarządza podem ani rachunkiem.
+   Pilnuj czasu od wynajmu. Skrypt przerywa proces po limicie, a combined zaczyna tylko
+   przy ponad 150 min zapasu na oba ziarna. Każdy wariant ma własne cleared i depicted.
+   Pobieraj wyniki po każdym etapie. Po utracie poda odtwórz zapisane katalogi na nowym
+   podzie w tej samej ścieżce przed wznowieniem z tym samym planem. Gotowe zdjęcia zostaną pominięte.
+
+3. Lokalnie pobierz wyniki, sprawdź komplet i zakończ wynajem własnego poda od razu.
+   Potem uruchom ostatnie polecenie na CPU. Tylko próba wyłącza wbudowane czyszczenie
+   w depict przez transform.cleanup.during_depict. Powtórka transform cleanup używa
+   przełączników danego wariantu. Paski w data/output/combined_probe/compare mają kolejność
+   oryginał | cleanup_v2 z tego samego ziarna | oczyszczony wariant. Wszystko zostaje poza Git.
+
+   ```bash
+   mkdir -p data/output/combined_probe
+   rsync -rlt --exclude depth --exclude prompts.pt "$POD:/root/bombifikator/data/output/combined_probe/" data/output/combined_probe/
+   .venv/bin/python -m scripts.combined_strips
+   ```

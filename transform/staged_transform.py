@@ -607,6 +607,8 @@ def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, clear
                     1.0 - kept.sum() / max(1, int((mask > 0).sum())))
         canvas = pasted_back(canvas, painted, kept.astype(numpy.float32), window, depth.feather_pixels)
         torch.cuda.empty_cache()
+    if not cleanup.during_depict:
+        return canvas
     return cleaned(canvas, cleared, union, cleanup, depth.feather_pixels)
 
 
