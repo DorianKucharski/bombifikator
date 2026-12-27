@@ -860,6 +860,10 @@ Obowiązuje `~/.claude/CLAUDE.md` w całości. Dodatkowo:
 ## Wspólna próba trzech poprawek (SHI-268)
 
 Dopiero po zgodzie na koszt, w osobnym zadaniu, na własnym nowym podzie z kodem po PR #5 i #6.
+Wariant `combined` włącza `head_area_mask` i `second_clear` z PR #6 oraz `two_pass_close_up` z PR #5.
+Najpierw LaMa usuwa ludzi i ewentualne szare plamy. Oba przebiegi malowania zbliżenia
+korzystają z tej samej poszerzonej maski głowy. Domyślnie wszystkie trzy opcje są wyłączone.
+
 Limit **25 USD**. Do kalkulacji przyjmuję maksymalną stawkę 3 USD/h za A100 80 GB razem z dyskiem.
 Sprawdź ofertę przed startem. Przy wyższej stawce przelicz plan przed wynajmem.
 

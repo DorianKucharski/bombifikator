@@ -4,15 +4,19 @@ import dataclasses
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, Mock, patch
 
+import cv2
 import numpy
 
+from scripts.run_combined_probe import Step
 from sharedkernel.config_provider import ConfigProvider
 from sharedkernel.utils.geometry import BoundingBox
+from transform.depth_painting import DEPTH_NEGATIVE_PROMPT
 from transform.painting_plan import PaintingTask
 from transform.second_clear import cleared_again, flat_grey_residue, worth_clearing_again
-from transform.transform_config import DepthPaintingConfig, RenderingConfig
+from transform.transform_config import CleanupConfig, DepthPaintingConfig, RenderingConfig
 
 with patch.dict(sys.modules, {name: MagicMock() for name in (
         "rembg", "diffusers", "diffusers.pipelines.qwenimage.pipeline_qwenimage_controlnet",
@@ -175,6 +179,44 @@ class TestClearedPhoto(unittest.TestCase):
         self.assertLess(int(inpainter.holes[1].sum()), 0.3 * int(inpainter.holes[0].sum()))
         self.assertGreater(int(cleared[85, 85].mean()), _WALL - 30)
 
+    def test_combined_probe_paints_the_wider_head_in_two_passes_after_the_second_clear(self) -> None:
+        task = dataclasses.replace(_TASK, head=BoundingBox(50, 45, 110, 105))
+        step = Step("combined", 42, (task,))
+        with patch.dict("os.environ", step.environment()):
+            provider = ConfigProvider.from_file(Path("config/config.toml"))
+            depth = dataclasses.replace(DepthPaintingConfig.from_config_provider(provider), render_pixels=256)
+            cleanup = CleanupConfig.from_config_provider(provider)
+            rendering = RenderingConfig.from_config_provider(provider)
+
+        inpainter = _RecordingInpainter(_with_smear(_flat_wall()), _flat_wall())
+        painter = Mock()
+        first = numpy.full((256, 256, 3), 80, numpy.uint8)
+        painter.paint.side_effect = [first, numpy.full_like(first, 210)]
+        remover = Mock()
+        remover.cut_out.return_value = numpy.full((256, 256, 4), 255, numpy.uint8)
+        encoded = {task.depth_prompt: Mock(), DEPTH_NEGATIVE_PROMPT: Mock()}
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(staged, "read_plan", return_value=step.tasks),
+            patch.object(staged.torch, "load", return_value=encoded),
+            patch.object(staged, "_silhouette", return_value=self.silhouette),
+            patch.object(staged, "_disparity", return_value=numpy.zeros(_SHAPE)),
+            patch.object(staged, "LamaInpainter", return_value=inpainter),
+            patch.object(staged, "QwenDepthPainter", return_value=painter),
+            patch.object(staged, "BackgroundRemover", return_value=remover),
+        ):
+            root = Path(directory)
+            cv2.imwrite(str(root / "photo.png"), _textured_photo())
+            self.assertEqual(1, staged.depict_stage(root, root, root, Mock(), rendering, depth, cleanup))
+            result = cv2.imread(str(staged.depicted_path(root, task.photo_stem)))
+
+        self.assertEqual(2, len(inpainter.holes))
+        wide, refinement = painter.paint.call_args_list
+        self.assertGreater(wide.args[2][128, 128].mean(), _WALL - 10)
+        self.assertEqual(depth.refine_strength, refinement.kwargs["strength"])
+        self.assertEqual(80, refinement.args[2][128, 128, 0])
+        self.assertEqual(210, result[75, 35, 0])
+
     def test_switched_on_a_residue_over_the_whole_area_is_not_cleared_again(self) -> None:
         inpainter = _RecordingInpainter(numpy.full((*_SHAPE, 3), _SMEAR, dtype=numpy.uint8))
         self._cleared(inpainter, dataclasses.replace(_DEPTH, second_clear=True))
@@ -183,13 +225,17 @@ class TestClearedPhoto(unittest.TestCase):
 
 class TestSecondClearConfig(unittest.TestCase):
 
-    def test_the_second_clear_switch_is_off_by_default(self) -> None:
-        self.assertFalse(DepthPaintingConfig.from_config_provider(_PROVIDER).second_clear)
+    def test_all_three_switches_are_off_by_default(self) -> None:
+        defaults = DepthPaintingConfig.from_config_provider(_PROVIDER)
+        self.assertFalse(defaults.second_clear)
+        self.assertFalse(defaults.head_area_mask)
+        self.assertFalse(defaults.two_pass_close_up)
 
-    def test_the_committed_config_keeps_both_switches_off(self) -> None:
+    def test_the_committed_config_keeps_all_three_switches_off(self) -> None:
         committed = DepthPaintingConfig.from_config_provider(ConfigProvider.from_file(Path("config/config.toml")))
         self.assertFalse(committed.second_clear)
         self.assertFalse(committed.head_area_mask)
+        self.assertFalse(committed.two_pass_close_up)
 
     def test_an_even_residue_window_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
