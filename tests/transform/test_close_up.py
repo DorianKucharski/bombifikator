@@ -77,6 +77,13 @@ class TestTwoPassPainting(unittest.TestCase):
                                           (task,), self.encoded, Path("."), _RENDERING, depth,
                                           CleanupConfig.from_config_provider(_PROVIDER))
 
+    def test_probe_can_defer_cleanup_until_after_download(self) -> None:
+        self.painter.paint.return_value = self.first
+        with patch.dict("os.environ", {"BOMBIFIKATOR_TRANSFORM_CLEANUP_DURING_DEPICT": "false"}), \
+                patch.object(staged, "cleaned") as cleanup:
+            self._depict(_DEPTH)
+            cleanup.assert_not_called()
+
     def test_default_preserves_single_call_and_paste(self) -> None:
         self.painter.paint.return_value = self.first
         result = self._depict(_DEPTH)
