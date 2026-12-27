@@ -202,6 +202,15 @@ class DepthPaintingConfig:
     matte_model: str
     matte_on_cpu: bool
     min_matte_coverage: float
+    two_pass_close_up: bool = False
+    target_head_ratio: float = 0.15
+    refine_strength: float = 0.35
+
+    def __post_init__(self) -> None:
+        if not 0 < self.target_head_ratio <= 1:
+            raise ValueError(f"target_head_ratio must be in (0, 1], got {self.target_head_ratio}")
+        if not 0 <= self.refine_strength <= 1:
+            raise ValueError(f"refine_strength must be in [0, 1], got {self.refine_strength}")
 
     @classmethod
     def from_config_provider(cls, config_provider: ConfigProvider) -> "DepthPaintingConfig":
@@ -223,6 +232,12 @@ class DepthPaintingConfig:
                 close_up_head_ratio=config_provider.get_float("transform.depth_painting.close_up_head_ratio", 0.25),
                 close_up_conditioning_scale=config_provider.get_float(
                         "transform.depth_painting.close_up_conditioning_scale", 0.0),
+                two_pass_close_up=config_provider.get_bool("transform.depth_painting.two_pass_close_up",
+                                                           cls.two_pass_close_up),
+                target_head_ratio=config_provider.get_float("transform.depth_painting.target_head_ratio",
+                                                            cls.target_head_ratio),
+                refine_strength=config_provider.get_float("transform.depth_painting.refine_strength",
+                                                          cls.refine_strength),
                 matte_model=config_provider.get_str("transform.depth_painting.matte_model", "birefnet-general"),
                 matte_on_cpu=config_provider.get_bool("transform.depth_painting.matte_on_cpu", True),
                 min_matte_coverage=config_provider.get_float("transform.depth_painting.min_matte_coverage", 0.4),

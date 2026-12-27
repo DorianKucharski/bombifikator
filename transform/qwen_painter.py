@@ -6,6 +6,7 @@ import numpy
 import torch
 from diffusers import (QwenImageControlNetModel, QwenImageControlNetPipeline, QwenImageInpaintPipeline,
                        QwenImagePipeline, QwenImageTransformer2DModel)
+from diffusers.pipelines.qwenimage.pipeline_qwenimage_controlnet import calculate_shift
 from PIL import Image
 
 from reference_builder.torch_device import resolve_device
@@ -254,13 +255,34 @@ class QwenDepthPainter:
                             interpolation=cv2.INTER_AREA)
         return torch.from_numpy((shrunk > 0).astype(numpy.float32)).reshape(1, -1, 1).to(like)
 
+    def _refinement_start(self, original: torch.Tensor, noise: torch.Tensor,
+                          strength: float) -> tuple[torch.Tensor, list[float]]:
+        steps = self._config.inference_steps
+        remaining = max(1, int(steps * strength))
+        sigmas = numpy.linspace(1.0, 1 / steps, steps)[-remaining:].tolist()
+        scheduler = self._pipeline.scheduler
+        config = scheduler.config
+        shift = calculate_shift(original.shape[1], config.get("base_image_seq_len", 256),
+                                config.get("max_image_seq_len", 4096), config.get("base_shift", 0.5),
+                                config.get("max_shift", 1.15))
+        scheduler.set_timesteps(sigmas=sigmas, device=self._device, mu=shift)
+        return scheduler.scale_noise(original, scheduler.timesteps[:1], noise), sigmas
+
     def paint(self, positive: EncodedPrompt, negative: EncodedPrompt, scene: numpy.ndarray, mask: numpy.ndarray,
-              control: numpy.ndarray, conditioning_scale: float, seed: int) -> numpy.ndarray:
+              control: numpy.ndarray, conditioning_scale: float, seed: int, strength: float = 1.0) -> numpy.ndarray:
+        if not 0 <= strength <= 1:
+            raise ValueError(f"strength must be in [0, 1], got {strength}")
+        if strength == 0:
+            return scene
         height, width = scene.shape[:2]
         original = self._packed_latents(scene)
         generator = torch.Generator(device=self._device).manual_seed(seed)
         noise = torch.randn(original.shape, generator=generator, device=self._device, dtype=original.dtype)
         painted_area = self._latent_mask(mask, original)
+        if strength < 1:
+            latents, sigmas = self._refinement_start(original, noise, strength)
+        else:
+            latents, sigmas = noise.clone(), None
 
         def kept_outside_mask(pipeline: QwenImageControlNetPipeline, index: int, timestep: torch.Tensor,
                               tensors: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
@@ -282,7 +304,8 @@ class QwenDepthPainter:
                 height=height,
                 num_inference_steps=self._config.inference_steps,
                 true_cfg_scale=self._config.true_cfg_scale,
-                latents=noise.clone(),
+                latents=latents,
+                **({"sigmas": sigmas} if sigmas is not None else {}),
                 callback_on_step_end=kept_outside_mask,
                 generator=generator,
         ).images[0]
