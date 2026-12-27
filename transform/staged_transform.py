@@ -21,6 +21,7 @@ from transform.character_blending import toned_into_scene, with_contact_shadow
 from transform.character_prompt import (build_character_prompt, build_depth_prompt, build_scene_prompt,
                                         CloseUpRule, depth_framing, shows_whole_figure, touches_bottom)
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
+from transform.close_up import CloseUpZoom
 from transform.depth_occlusion import nearer_than_person
 from transform.depth_painting import (DEPTH_NEGATIVE_PROMPT, control_image, found_head, head_region, matted,
                                       owned_by_nearer, paint_mask, softened_within)
@@ -38,7 +39,7 @@ from transform.person_models import PersonInstance
 from transform.background_fill import FILL_NEGATIVE_PROMPT, FILL_PROMPT, hole_to_fill, refilled, with_residue_relaid
 from transform.qwen_painter import (EncodedPrompt, QwenBackgroundFiller, QwenDepthPainter, QwenEmbeddedPainter,
                                     QwenPromptEncoder, QwenScenePainter)
-from transform.scene_inpainting import grown_around, inpaint_window, pasted_back, window_image, window_mask
+from transform.scene_inpainting import InpaintWindow, grown_around, inpaint_window, pasted_back, window_image, window_mask
 from transform.transform_config import (CharacterLoraConfig, CleanupConfig, DepthPaintingConfig, DescriptionConfig,
                                         MatchingConfig, RenderingConfig, SegmentationConfig, TransformPaths)
 
@@ -535,11 +536,24 @@ def close_up_rule(rendering: RenderingConfig, depth: DepthPaintingConfig) -> Clo
                        area_ratio=depth.close_up_area_ratio, head_ratio=depth.close_up_head_ratio)
 
 
-def depth_scale(task: PaintingTask, photo_shape: tuple[int, ...], rendering: RenderingConfig,
-                depth: DepthPaintingConfig) -> float:
-    if close_up_rule(rendering, depth).applies(task.box, task.head, photo_shape):
-        return depth.close_up_conditioning_scale
-    return depth.conditioning_scale
+def _painted_window(painter: QwenDepthPainter, task: PaintingTask, encoded: dict[str, EncodedPrompt],
+                    canvas: numpy.ndarray, mask: numpy.ndarray, window: InpaintWindow, control: numpy.ndarray,
+                    rendering: RenderingConfig, depth: DepthPaintingConfig) -> numpy.ndarray:
+    close_up = close_up_rule(rendering, depth).applies(task.box, task.head, canvas.shape)
+    scale = depth.close_up_conditioning_scale if close_up else depth.conditioning_scale
+    seed = rendering.seed + task.person_index
+    positive, negative = encoded[task.depth_prompt], encoded[DEPTH_NEGATIVE_PROMPT]
+    scene, area = window_image(canvas, window), window_mask(mask, window)
+    if not (close_up and depth.two_pass_close_up):
+        return painter.paint(positive, negative, scene, area, control, scale, seed)
+
+    head = found_head(task.box, task.head, depth)
+    zoom = CloseUpZoom.for_head(window, head.height, depth.target_head_ratio)
+    first = painter.paint(positive, negative, zoom.scene(canvas), zoom.mask(mask), zoom.control(control), scale, seed)
+    enlarged = numpy.where(area[:, :, None] > 0, zoom.enlarged(first), scene)
+    if depth.refine_strength == 0:
+        return enlarged
+    return painter.paint(positive, negative, enlarged, area, control, scale, seed, strength=depth.refine_strength)
 
 
 def _cleared_photo(inpainter: LamaInpainter, photo: numpy.ndarray, tasks: tuple[PaintingTask, ...],
@@ -587,9 +601,7 @@ def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, clear
         painter.use(task.slug)
         LOGGER.info("painting with depth: photo=%s person=%d slug=%s window=%dx%d", task.photo_stem,
                     task.person_index, task.slug, window.render_width, window.render_height)
-        painted = painter.paint(encoded[task.depth_prompt], encoded[DEPTH_NEGATIVE_PROMPT],
-                                window_image(canvas, window), window_mask(mask, window), control,
-                                depth_scale(task, photo_shape, rendering, depth), rendering.seed + task.person_index)
+        painted = _painted_window(painter, task, encoded, canvas, mask, window, control, rendering, depth)
         kept = matted(mask, remover.cut_out(painted)[:, :, 3], window, depth.min_matte_coverage)
         LOGGER.info("leftover dropped: photo=%s person=%d fraction=%.2f", task.photo_stem, task.person_index,
                     1.0 - kept.sum() / max(1, int((mask > 0).sum())))
