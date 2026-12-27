@@ -595,7 +595,7 @@ def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, clear
                     1.0 - kept.sum() / max(1, int((mask > 0).sum())))
         canvas = pasted_back(canvas, painted, kept.astype(numpy.float32), window, depth.feather_pixels)
         torch.cuda.empty_cache()
-    return cleaned(canvas, cleared, union, cleanup)
+    return cleaned(canvas, cleared, union, cleanup, depth.feather_pixels)
 
 
 def depict_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: CharacterLoraConfig,

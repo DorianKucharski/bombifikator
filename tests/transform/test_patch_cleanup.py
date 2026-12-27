@@ -11,7 +11,7 @@ from transform.transform_config import CleanupConfig
 _CONFIG = CleanupConfig(window_pixels=5, max_deviation=6, min_area=64, outline_level=40,
                         max_channel_spread=44, max_outline_fraction=0.62, min_grey=55, max_grey=210,
                         min_mean=70, light_grey=150, neutral_spread=2, max_neutral_outline=0.33,
-                        max_light_outline=0.85)
+                        max_light_outline=0.85, rim_pixels=6, rim_max_grey=225)
 
 
 class TestFlatPatches(unittest.TestCase):
@@ -41,6 +41,29 @@ class TestFlatPatches(unittest.TestCase):
         self.mask[10:16, 10:16] = True
         self.mask[32:38, 32:38] = True
         self.assertFalse(flat_patches(self.photo, self.mask, _CONFIG).any())
+
+    def test_a_light_rim_is_restored_up_to_the_black_outline(self) -> None:
+        self.photo[:, 40:43] = 220
+        self.photo[:, 43:45] = 0
+        self.photo[:, 45:] = 245
+        cleared = numpy.full_like(self.photo, 80)
+        result = cleaned(self.photo, cleared, self.mask, _CONFIG)
+        numpy.testing.assert_array_equal(result[30, 40:42], cleared[30, 40:42])
+        numpy.testing.assert_array_equal(result[:, 43:], self.photo[:, 43:])
+
+    def test_a_dark_textured_tail_attached_to_a_larger_patch_is_restored(self) -> None:
+        self.photo[:] = (120, 128, 132)
+        self.photo[39:52:2] = 65
+        self.photo[40:52:2] = 35
+        cleared = numpy.full_like(self.photo, 90)
+        result = cleaned(self.photo, cleared, self.mask, _CONFIG)
+        numpy.testing.assert_array_equal(result[48, 32], cleared[48, 32])
+
+    def test_only_the_original_feather_can_extend_beyond_a_planned_mask(self) -> None:
+        cleared = numpy.full_like(self.photo, 80)
+        result = cleaned(self.photo, cleared, self.mask, _CONFIG, feather_pixels=9)
+        numpy.testing.assert_array_equal(result[30, 54], cleared[30, 54])
+        numpy.testing.assert_array_equal(result[30, 56:], self.photo[30, 56:])
 
     def test_feathering_stays_inside_the_mask_and_preserves_skin_and_white_cloth(self) -> None:
         self.photo[25:30, 25:30] = (120, 170, 230)

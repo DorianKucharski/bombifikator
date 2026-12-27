@@ -20,7 +20,7 @@ def _read(path: Path, mode: int, shape: tuple[int, ...]) -> numpy.ndarray:
 
 def _painted_area(directory: Path, stem: str, shape: tuple[int, ...], tasks: tuple[PaintingTask, ...],
                   depth: DepthPaintingConfig) -> numpy.ndarray:
-    planned = {task.person_index: task for task in tasks if task.photo_stem == stem}
+    planned = {task.person_index: task for task in tasks}
     prefix = f"{stem}_person"
     paths = {int(path.stem[len(prefix):]): path for path in directory.glob("*.png")
              if path.stem.startswith(prefix) and path.stem[len(prefix):].isdecimal()}
@@ -50,7 +50,9 @@ def cleanup_stage(source: Path, output: Path, depth: DepthPaintingConfig, config
         if photo is None:
             raise ValueError(f"unreadable photo: {path}")
         cleared = _read(source / "cleared" / path.name, cv2.IMREAD_COLOR, photo.shape)
-        masks = _painted_area(source / "masks", path.stem, photo.shape[:2], tasks, depth)
-        if not cv2.imwrite(str(destination / path.name), cleaned(photo, cleared, masks, config)):
+        planned = tuple(task for task in tasks if task.photo_stem == path.stem)
+        masks = _painted_area(source / "masks", path.stem, photo.shape[:2], planned, depth)
+        result = cleaned(photo, cleared, masks, config, depth.feather_pixels if planned else 0)
+        if not cv2.imwrite(str(destination / path.name), result):
             raise OSError(f"cannot save cleaned photo: {path.name}")
     return len(photos)

@@ -57,19 +57,56 @@ def flat_patches(photo: numpy.ndarray, painted: numpy.ndarray, config: CleanupCo
     candidates = eligible & _flat(grey, config)
     near = cv2.dilate(dark, None, iterations=radius + radius // 2)
     regions = _open_regions(candidates, grey, spread, near, config)
+    return _grown(regions, eligible, radius)
+
+
+def _grown(regions: numpy.ndarray, eligible: numpy.ndarray, pixels: int) -> numpy.ndarray:
     expanded = regions.astype(numpy.uint8)
-    for _ in range(radius):
+    for _ in range(pixels):
         expanded = cv2.dilate(expanded, None) & eligible
     return expanded.astype(bool)
 
 
-def cleaned(photo: numpy.ndarray, cleared: numpy.ndarray, masks: numpy.ndarray, config: CleanupConfig) -> numpy.ndarray:
-    painted = (masks > 0) & numpy.any(photo != cleared, axis=2)
-    patches = flat_patches(photo, painted, config)
+def _with_soft_residue(patches: numpy.ndarray, grey: numpy.ndarray, eligible: numpy.ndarray,
+                       config: CleanupConfig) -> numpy.ndarray:
+    cores = cv2.erode(eligible.astype(numpy.uint8), None, iterations=config.window_pixels // 3)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(cores)
+    overlap = numpy.bincount(labels[patches], minlength=count)
+    areas = stats[:, cv2.CC_STAT_AREA]
+    sums = numpy.bincount(labels.ravel(), weights=grey.ravel(), minlength=count)
+    means = sums / numpy.maximum(areas, 1)
+    attached = (2 * overlap > areas) & (means > config.min_grey) & (means < config.light_grey)
+    attached[0] = False
+    return patches | attached[labels]
+
+
+def _fill_weight(photo: numpy.ndarray, cleared: numpy.ndarray, painted: numpy.ndarray,
+                 patches: numpy.ndarray, config: CleanupConfig) -> numpy.ndarray:
+    grey = cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY)
+    spread = numpy.ptp(photo, axis=2)
+    outside = _outside_outlines((grey < config.outline_level // 2).astype(numpy.uint8), 0)
+    available = painted & outside & (grey < config.rim_max_grey)
+    residue = _with_soft_residue(patches, grey, available & (spread < config.max_channel_spread), config)
+    distance = config.window_pixels + config.rim_pixels
+    boundary = cv2.erode(painted.astype(numpy.uint8), None, iterations=distance) == 0
+    boundary &= spread < numpy.ptp(cleared, axis=2)
+    allowed = available & ((spread < config.max_channel_spread) | boundary)
+    expanded = _grown(residue, allowed, config.rim_pixels)
+    size = config.window_pixels // 2 | 1
+    alpha = cv2.GaussianBlur(expanded.astype(numpy.float32), (size, size), 0)
+    return alpha * allowed
+
+
+def cleaned(photo: numpy.ndarray, cleared: numpy.ndarray, masks: numpy.ndarray, config: CleanupConfig,
+            feather_pixels: int = 0) -> numpy.ndarray:
+    changed = numpy.any(photo != cleared, axis=2)
+    patches = flat_patches(photo, (masks > 0) & changed, config)
     if not patches.any():
         return photo
-    alpha = cv2.GaussianBlur(patches.astype(numpy.float32), (config.window_pixels, config.window_pixels), 0)
-    weight = alpha[patches, None]
+    footprint = cv2.dilate(masks.astype(numpy.uint8), None, iterations=feather_pixels // 2)
+    alpha = _fill_weight(photo, cleared, changed & (footprint > 0), patches, config)
+    fill = alpha > 0
+    weight = alpha[fill, None]
     result = photo.copy()
-    result[patches] = numpy.rint(photo[patches] * (1 - weight) + cleared[patches] * weight).astype(numpy.uint8)
+    result[fill] = numpy.rint(photo[fill] * (1 - weight) + cleared[fill] * weight).astype(numpy.uint8)
     return result

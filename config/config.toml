@@ -232,3 +232,5 @@ light_grey = 150
 neutral_spread = 2
 max_neutral_outline = 0.33
 max_light_outline = 0.85
+rim_pixels = 6
+rim_max_grey = 225

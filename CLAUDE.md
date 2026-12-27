@@ -29,6 +29,14 @@ Najlepszy wynik w `data/output/matte_v1/depicted` (pasek `matte_compare`: orygin
   spada do 33%, bo inaczej znikają części hełmów. Dla zabarwionej szarości od 150 rośnie do 85%, żeby
   złapać wąskie pasy w windzie. Plama rośnie do 9 px w obrębie tych samych szarości. Wraca tam `cleared/`
   z miękkim brzegiem. LaMa na gotowym obrazie przedłużała łatę w windzie i jasną plamę w barze.
+- **Obwódka po wklejeniu (SHI-260).** Rozmycie do środka zostawiało jasną nitkę przy ręce. Teraz
+  szukamy też ciemniejszych, mniej równych resztek. Po erozji o 3 px ponad połowa spójnego obszaru
+  musi już należeć do łaty, a średnia jasność musi być między 55 a 150. Stąd znika skośny pas obok
+  turbanu w barze na 7. Wypełnienie sięga jeszcze 6 px do kreski (poniżej 20) lub bieli (od 225),
+  z rozmyciem 5×5. Na brzegu dopuszczamy kolor słabszy niż w tle. Z planem uwzględniamy też 7 px
+  rozmycia maski z malowania. W windzie na 42 znika niebieska końcówka rękawa, poręcz urywa się
+  już w `cleared/`. Na 7 oliwkowy klin między hełmem i mundurem to w dużej części samo tło poza
+  maską. W pikselu (370, 320) oba obrazy mają ten sam kolor. Paski po poprawce w `cleanup_v2/compare`.
 - **Próba na ziarnach 42 i 7.** W windzie wraca ściana między postaciami, zostają cięcia hełmów.
   W barze na 42 znika część plamy nad stołem, na 7 pas przy prawej ręce i plama przy ścianie. Duch
   pod lampą ma hełm i rękę, tego nie ruszamy. W kasynie na 42 zamiast płyty widać kawałek tła i maź

@@ -269,6 +269,8 @@ class CharacterLoraConfig:
 
 @dataclass(frozen=True)
 class CleanupConfig:
+    rim_pixels: int
+    rim_max_grey: int
     max_light_outline: float
     max_neutral_outline: float
     neutral_spread: int
@@ -290,6 +292,8 @@ class CleanupConfig:
     @classmethod
     def from_config_provider(cls, config_provider: ConfigProvider) -> CleanupConfig:
         return cls(
+                rim_pixels=config_provider.get_int("transform.cleanup.rim_pixels"),
+                rim_max_grey=config_provider.get_int("transform.cleanup.rim_max_grey"),
                 min_grey=config_provider.get_int("transform.cleanup.min_grey"),
                 max_grey=config_provider.get_int("transform.cleanup.max_grey"),
                 min_mean=config_provider.get_int("transform.cleanup.min_mean"),
