@@ -21,6 +21,24 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 
 Najlepszy wynik w `data/output/matte_v1/depicted` (pasek `matte_compare`: oryginał | `depth_v4en` | `matte_v1`).
 
+- **Wspólne piksele należą do bliższej osoby (2026-12-27, SHI-169).** `owned_by_nearer` w
+  `depth_painting.py`: gdy dwie sylwetki zajmują ten sam piksel, dalsza osoba go traci, zanim powstanie jej
+  maska. Na siedmiu zdjęciach tylko w kasynie dwie sylwetki dzielą prawdziwy obszar: sylwetka blondyna od
+  tyłu (osoba 2) miała całą twarz brodacza (osoba 0), 15% swojej maski. Stąd też jego zła poza w `plan.toml`
+  („looking up, smiling, facing the camera”): describer dostaje wycinek ramki, a ramka obejmuje obu.
+  Na pozostałych zdjęciach zmiana to najwyżej 1,5% maski na stykach konturów, jednoosobowe bez zmian.
+  Ślepe porównanie (SHI-174, kasyno, ten sam pod): ziarno 42 remis, ziarno 7 lepiej, zdjęcie kontrolne
+  bajt w bajt. Wyniki: `data/output/overlap_step1_{old,new}_{s42,s7}`, sondy w `overlap_probe`.
+- **Przycinanie zapasu na dalszej osobie odpadło** (SHI-169, `overlap_{old,new}_{s42,s7}`, SHI-171).
+  Wzrost i zapas na hełm bliższej osoby zatrzymywały się na sylwetce dalszej. Pas na torsie w windzie
+  się zwęził, ale hełmy i turbany wychodziły ścięte na płasko z ciemną plamą przy krawędzi. Projektant
+  wolał stary kod 5 razy, nowy 3, 2 remisy.
+- **Co dalej z kasynem.** Pionowe cięcie przez turban i szaro-zielona maź zostają: maź to wypełnienie
+  LaMa w `cleared/` pod dużą grupą, model ją przedłuża w niezamalowanej części maski. Zła poza osoby 2
+  zostaje, bo `owned_by_nearer` działa tylko w `depict`. Trzeba by rozdzielić sylwetki już w `encode`
+  i opisać osobę od nowa. Szum: na tych samych maskach sześć starych
+  przebiegów dawało te same błędy masek, a łaty z malowania i ubytki BiRefNet raz są, raz nie.
+
 - **Resztki maski wracają do tła (2026-10-20).** Po namalowaniu każdej osoby BiRefNet (`rembg`,
   `birefnet-general`, na CPU, bo obok Qwena nie ma miejsca) wycina postać z okna, a `matted` zostawia z maski
   tylko wycięcie. Reszta maski zostaje taka, jak była przed tą osobą: wyczyszczone zdjęcie albo dalsza postać.

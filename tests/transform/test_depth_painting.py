@@ -6,7 +6,8 @@ import numpy
 
 from sharedkernel.utils.geometry import BoundingBox
 from transform.character_prompt import CLOSE_UP_PHRASE, CloseUpRule, depth_framing
-from transform.depth_painting import control_image, head_region, lifted, matted, paint_mask, softened_within
+from transform.depth_painting import (control_image, head_region, lifted, matted, owned_by_nearer, paint_mask,
+                                      softened_within)
 from transform.scene_inpainting import InpaintWindow, inpaint_window
 from transform.transform_config import DepthPaintingConfig
 
@@ -56,6 +57,29 @@ class TestPaintMask(unittest.TestCase):
         mask = paint_mask(_silhouette(), _PERSON, _HEAD, _CONFIG)
         self.assertTrue(mask[200, _PERSON.left - 1])
         self.assertFalse(mask[200, _PERSON.left - 10])
+
+
+def _boxed(top: int, left: int, bottom: int, right: int) -> numpy.ndarray:
+    silhouette = numpy.zeros((400, 200), dtype=bool)
+    silhouette[top:bottom, left:right] = True
+    return silhouette
+
+
+class TestOwnedByNearer(unittest.TestCase):
+
+    def test_a_pixel_claimed_by_two_people_goes_to_the_nearer_one(self) -> None:
+        farther, nearer = owned_by_nearer((_boxed(0, 0, 100, 100), _boxed(50, 50, 150, 150)))
+        self.assertFalse(farther[75, 75])
+        self.assertTrue(nearer[75, 75])
+
+    def test_the_farther_person_keeps_the_pixels_nobody_else_claims(self) -> None:
+        farther, _ = owned_by_nearer((_boxed(0, 0, 100, 100), _boxed(50, 50, 150, 150)))
+        self.assertTrue(farther[25, 25])
+
+    def test_people_who_do_not_touch_keep_their_whole_silhouettes(self) -> None:
+        silhouettes = (_boxed(0, 0, 50, 50), _boxed(100, 100, 150, 150))
+        owned = owned_by_nearer(silhouettes)
+        self.assertTrue(all((kept == silhouette).all() for kept, silhouette in zip(owned, silhouettes)))
 
 
 class TestHeadRegion(unittest.TestCase):
