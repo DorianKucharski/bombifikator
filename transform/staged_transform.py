@@ -40,7 +40,7 @@ from transform.background_fill import FILL_NEGATIVE_PROMPT, FILL_PROMPT, hole_to
 from transform.qwen_painter import (EncodedPrompt, QwenBackgroundFiller, QwenDepthPainter, QwenEmbeddedPainter,
                                     QwenPromptEncoder, QwenScenePainter)
 from transform.scene_inpainting import InpaintWindow, grown_around, inpaint_window, pasted_back, window_image, window_mask
-from transform.second_clear import cleared_again, flat_grey_residue
+from transform.second_clear import cleared_again, flat_grey_residue, worth_clearing_again
 from transform.transform_config import (CharacterLoraConfig, CleanupConfig, DepthPaintingConfig, DescriptionConfig,
                                         MatchingConfig, RenderingConfig, SegmentationConfig, TransformPaths)
 
@@ -567,6 +567,10 @@ def _cleared_photo(inpainter: LamaInpainter, photo: numpy.ndarray, tasks: tuple[
     if not depth.second_clear:
         return cleared
     residue = flat_grey_residue(cleared, people, depth)
+    if not worth_clearing_again(residue, people, depth):
+        LOGGER.info("second clear skipped: photo=%s residue=%d area=%d", tasks[0].photo_stem, int(residue.sum()),
+                    int((people > 0).sum()))
+        return cleared
     LOGGER.info("grey residue cleared again: photo=%s pixels=%d", tasks[0].photo_stem, int(residue.sum()))
     return cleared_again(inpainter, cleared, residue, rendering)
 
