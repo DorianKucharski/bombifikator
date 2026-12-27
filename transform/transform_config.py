@@ -265,3 +265,42 @@ class CharacterLoraConfig:
     def restricted_to(self, slugs: frozenset[str]) -> "CharacterLoraConfig":
         return CharacterLoraConfig(characters=tuple(
                 character for character in self.characters if character.slug in slugs))
+
+
+@dataclass(frozen=True)
+class CleanupConfig:
+    max_light_outline: float
+    max_neutral_outline: float
+    neutral_spread: int
+    light_grey: int
+    min_mean: int
+    max_grey: int
+    min_grey: int
+    window_pixels: int
+    max_deviation: float
+    min_area: int
+    outline_level: int
+    max_channel_spread: int
+    max_outline_fraction: float
+
+    def __post_init__(self) -> None:
+        if self.window_pixels < 3 or self.window_pixels % 2 == 0:
+            raise ValueError("cleanup window_pixels must be odd and at least 3")
+
+    @classmethod
+    def from_config_provider(cls, config_provider: ConfigProvider) -> CleanupConfig:
+        return cls(
+                min_grey=config_provider.get_int("transform.cleanup.min_grey"),
+                max_grey=config_provider.get_int("transform.cleanup.max_grey"),
+                min_mean=config_provider.get_int("transform.cleanup.min_mean"),
+                light_grey=config_provider.get_int("transform.cleanup.light_grey"),
+                neutral_spread=config_provider.get_int("transform.cleanup.neutral_spread"),
+                max_neutral_outline=config_provider.get_float("transform.cleanup.max_neutral_outline"),
+                max_light_outline=config_provider.get_float("transform.cleanup.max_light_outline"),
+                window_pixels=config_provider.get_int("transform.cleanup.window_pixels"),
+                max_deviation=config_provider.get_float("transform.cleanup.max_deviation"),
+                min_area=config_provider.get_int("transform.cleanup.min_area"),
+                outline_level=config_provider.get_int("transform.cleanup.outline_level"),
+                max_channel_spread=config_provider.get_int("transform.cleanup.max_channel_spread"),
+                max_outline_fraction=config_provider.get_float("transform.cleanup.max_outline_fraction"),
+        )

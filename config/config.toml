@@ -217,3 +217,18 @@ sheet_grid_size = 2
 sheet_tile_pixels = 512
 preview_pixels = 1024
 seed = 42
+
+[transform.cleanup]
+window_pixels = 9
+max_deviation = 6.0
+min_area = 2500
+outline_level = 40
+max_channel_spread = 44
+max_outline_fraction = 0.62
+min_grey = 55
+max_grey = 210
+min_mean = 70
+light_grey = 150
+neutral_spread = 2
+max_neutral_outline = 0.33
+max_light_outline = 0.85
