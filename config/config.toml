@@ -234,6 +234,7 @@ preview_pixels = 1024
 seed = 42
 
 [transform.cleanup]
+during_depict = true
 window_pixels = 9
 max_deviation = 6.0
 min_area = 2500

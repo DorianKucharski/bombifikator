@@ -339,6 +339,7 @@ class CleanupConfig:
     outline_level: int
     max_channel_spread: int
     max_outline_fraction: float
+    during_depict: bool = True
 
     def __post_init__(self) -> None:
         if self.window_pixels < 3 or self.window_pixels % 2 == 0:
@@ -347,6 +348,7 @@ class CleanupConfig:
     @classmethod
     def from_config_provider(cls, config_provider: ConfigProvider) -> CleanupConfig:
         return cls(
+                during_depict=config_provider.get_bool("transform.cleanup.during_depict", cls.during_depict),
                 rim_pixels=config_provider.get_int("transform.cleanup.rim_pixels"),
                 rim_max_grey=config_provider.get_int("transform.cleanup.rim_max_grey"),
                 min_grey=config_provider.get_int("transform.cleanup.min_grey"),
