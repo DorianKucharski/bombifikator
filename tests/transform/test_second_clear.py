@@ -20,14 +20,14 @@ with patch.dict(sys.modules, {name: MagicMock() for name in (
     import transform.staged_transform as staged
 
 _PROVIDER = ConfigProvider({}, Path("config.toml"))
-_DEPTH = dataclasses.replace(DepthPaintingConfig.from_config_provider(_PROVIDER), residue_context_sigma_ratio=0.3)
+_DEPTH = DepthPaintingConfig.from_config_provider(ConfigProvider.from_file(Path("config/config.toml")))
 _RENDERING = RenderingConfig.from_config_provider(_PROVIDER)
 _SHAPE = (200, 200)
 _WALL = 150
 _SMEAR = 90
 _FILL_AREA = numpy.s_[40:160, 40:160]
 _SMEAR_AREA = numpy.s_[60:110, 60:110]
-_TASK = PaintingTask("photo", 0, "slug", BoundingBox(20, 20, 180, 180), "", "", "person", None)
+_TASK = PaintingTask("photo", 0, "slug", BoundingBox(43, 43, 157, 157), "", "", "person", None)
 
 
 def _flat_wall() -> numpy.ndarray:

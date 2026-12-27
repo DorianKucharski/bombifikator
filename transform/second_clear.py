@@ -29,22 +29,25 @@ def _surrounding_brightness(grey: numpy.ndarray, outside: numpy.ndarray,
             cv2.resize(support, full_size, interpolation=cv2.INTER_LINEAR))
 
 
-def _large_regions(candidates: numpy.ndarray, min_area: int) -> numpy.ndarray:
-    _, labels, stats, _ = cv2.connectedComponentsWithStats(candidates.astype(numpy.uint8))
-    large = stats[:, cv2.CC_STAT_AREA] >= min_area
-    large[0] = False
-    return large[labels]
+def _anchored_regions(candidates: numpy.ndarray, anchors: numpy.ndarray, min_area: int) -> numpy.ndarray:
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(candidates.astype(numpy.uint8))
+    kept = numpy.zeros(count, dtype=bool)
+    kept[labels[anchors]] = True
+    kept &= stats[:, cv2.CC_STAT_AREA] >= min_area
+    kept[0] = False
+    return kept[labels]
 
 
 def flat_grey_residue(cleared: numpy.ndarray, area: numpy.ndarray, config: DepthPaintingConfig) -> numpy.ndarray:
     inside = area > 0
     grey = cv2.cvtColor(cleared, cv2.COLOR_BGR2GRAY).astype(numpy.float32)
     surrounding, support = _surrounding_brightness(grey, ~inside, config)
-    darker_than_surroundings = (surrounding - grey > config.residue_min_darkening) & (
-            support > config.residue_min_support)
+    darker_than_surroundings = surrounding - grey > config.residue_min_darkening
     greyish = numpy.ptp(cleared, axis=2) < config.residue_max_channel_spread
     flat = flat_within(grey, config.residue_window_pixels, config.residue_max_deviation)
-    residue = _large_regions(inside & greyish & flat & darker_than_surroundings, config.residue_min_area)
+    candidates = inside & greyish & flat & darker_than_surroundings
+    near_the_photo = candidates & (support > config.residue_min_support)
+    residue = _anchored_regions(candidates, near_the_photo, config.residue_min_area)
     grown = cv2.dilate(residue.astype(numpy.uint8), None, iterations=config.residue_grow_pixels)
     return (grown > 0) & inside
 

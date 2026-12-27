@@ -27,9 +27,10 @@ Najlepszy wynik w `data/output/matte_v1/depicted` (pasek `matte_compare`: orygin
   podniesiony o `headroom_ratio` wysokości osoby i kończący się na dole głowy. Ma usunąć pionowe cięcia
   hełmów w windzie. `second_clear`: po pierwszym LaMa szukamy w obszarze czyszczenia płaskich szarych plam
   ciemniejszych o ponad 30 od prawdziwego zdjęcia wokół (progi `residue_*`) i czyścimy drugi raz tylko je.
-  Samo „płaskie i szare” łapało 70% maski w barze i 97% w windzie, bo tak wygląda zwykłe wypełnienie LaMa.
-  Na zapisanych `cleared/` z `overlap_old_s7` teraz bar 27%, winda 4%, reszta 1–9%. Gdy plamy zajmą ponad
-  40% obszaru, drugiego czyszczenia nie ma. Ma usunąć szarą maź za osobą 4 w barze na 7, pewność
+  Plama liczy się w całości, gdy choć jej część leży blisko prawdziwego zdjęcia. Samo „płaskie i szare”
+  łapało 70% maski w barze i 97% w windzie, bo tak wygląda zwykłe wypełnienie LaMa. Na zapisanych `cleared/`
+  z `overlap_old_s7` teraz bar 31%, winda 4%, reszta 2–9%. Gdy plamy zajmą ponad 40% obszaru, drugiego
+  czyszczenia nie ma: tak jest w kasynie (45%, cała maź pod dużą grupą). Ma usunąć szarą maź za osobą 4 w barze na 7, pewność
   niska. `cleared/` to obraz po obu przebiegach, więc `transform cleanup` dalej się zgadza, ale `depict`
   bierze gotowy `cleared/`, więc drugie czyszczenie działa tylko w nowym katalogu. Powtórka `cleanup` po
   przebiegu z `head_area_mask` potrzebuje tego samego przełącznika. Oba nieudowodnione, dopóki pod ich nie
