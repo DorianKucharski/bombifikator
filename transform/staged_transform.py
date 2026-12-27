@@ -40,6 +40,7 @@ from transform.background_fill import FILL_NEGATIVE_PROMPT, FILL_PROMPT, hole_to
 from transform.qwen_painter import (EncodedPrompt, QwenBackgroundFiller, QwenDepthPainter, QwenEmbeddedPainter,
                                     QwenPromptEncoder, QwenScenePainter)
 from transform.scene_inpainting import InpaintWindow, grown_around, inpaint_window, pasted_back, window_image, window_mask
+from transform.second_clear import cleared_again, flat_grey_residue, worth_clearing_again
 from transform.transform_config import (CharacterLoraConfig, CleanupConfig, DepthPaintingConfig, DescriptionConfig,
                                         MatchingConfig, RenderingConfig, SegmentationConfig, TransformPaths)
 
@@ -561,8 +562,17 @@ def _cleared_photo(inpainter: LamaInpainter, photo: numpy.ndarray, tasks: tuple[
     people = numpy.zeros(photo.shape[:2], dtype=numpy.uint8)
     for task in tasks:
         people |= grown_around(_silhouette(output_dir, task, photo.shape[:2]), task.box, depth.clear_growth_ratio)
-    return with_people_removed(photo, render_plate(inpainter, photo, people, rendering), people,
-                               rendering.plate_feather_pixels)
+    cleared = with_people_removed(photo, render_plate(inpainter, photo, people, rendering), people,
+                                  rendering.plate_feather_pixels)
+    if not depth.second_clear:
+        return cleared
+    residue = flat_grey_residue(cleared, people, depth)
+    if not worth_clearing_again(residue, people, depth):
+        LOGGER.info("second clear skipped: photo=%s residue=%d area=%d", tasks[0].photo_stem, int(residue.sum()),
+                    int((people > 0).sum()))
+        return cleared
+    LOGGER.info("grey residue cleared again: photo=%s pixels=%d", tasks[0].photo_stem, int(residue.sum()))
+    return cleared_again(inpainter, cleared, residue, rendering)
 
 
 def _clear_people(photos: dict[str, Path], tasks_by_photo: dict[str, list[PaintingTask]], output_dir: Path,

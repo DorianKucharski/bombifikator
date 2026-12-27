@@ -205,8 +205,26 @@ class DepthPaintingConfig:
     two_pass_close_up: bool = False
     target_head_ratio: float = 0.15
     refine_strength: float = 0.35
+    head_area_mask: bool = False
+    second_clear: bool = False
+    residue_window_pixels: int = 9
+    residue_max_deviation: float = 6.0
+    residue_min_area: int = 1500
+    residue_max_channel_spread: int = 24
+    residue_min_darkening: float = 30.0
+    residue_context_pixels: int = 256
+    residue_context_sigma_ratio: float = 0.08
+    residue_min_support: float = 0.1
+    residue_max_fraction: float = 0.4
+    residue_grow_pixels: int = 9
 
     def __post_init__(self) -> None:
+        if self.residue_window_pixels < 3 or self.residue_window_pixels % 2 == 0:
+            raise ValueError(f"residue_window_pixels must be odd and at least 3, got {self.residue_window_pixels}")
+        if not 0 < self.residue_max_fraction <= 1:
+            raise ValueError(f"residue_max_fraction must be in (0, 1], got {self.residue_max_fraction}")
+        if self.residue_context_pixels < 1:
+            raise ValueError(f"residue_context_pixels must be positive, got {self.residue_context_pixels}")
         if not 0 < self.target_head_ratio <= 1:
             raise ValueError(f"target_head_ratio must be in (0, 1], got {self.target_head_ratio}")
         if not 0 <= self.refine_strength <= 1:
@@ -238,6 +256,28 @@ class DepthPaintingConfig:
                                                             cls.target_head_ratio),
                 refine_strength=config_provider.get_float("transform.depth_painting.refine_strength",
                                                           cls.refine_strength),
+                head_area_mask=config_provider.get_bool("transform.depth_painting.head_area_mask", cls.head_area_mask),
+                second_clear=config_provider.get_bool("transform.depth_painting.second_clear", cls.second_clear),
+                residue_window_pixels=config_provider.get_int(
+                        "transform.depth_painting.residue_window_pixels", cls.residue_window_pixels),
+                residue_max_deviation=config_provider.get_float(
+                        "transform.depth_painting.residue_max_deviation", cls.residue_max_deviation),
+                residue_min_area=config_provider.get_int(
+                        "transform.depth_painting.residue_min_area", cls.residue_min_area),
+                residue_max_channel_spread=config_provider.get_int(
+                        "transform.depth_painting.residue_max_channel_spread", cls.residue_max_channel_spread),
+                residue_min_darkening=config_provider.get_float(
+                        "transform.depth_painting.residue_min_darkening", cls.residue_min_darkening),
+                residue_context_pixels=config_provider.get_int(
+                        "transform.depth_painting.residue_context_pixels", cls.residue_context_pixels),
+                residue_context_sigma_ratio=config_provider.get_float(
+                        "transform.depth_painting.residue_context_sigma_ratio", cls.residue_context_sigma_ratio),
+                residue_min_support=config_provider.get_float(
+                        "transform.depth_painting.residue_min_support", cls.residue_min_support),
+                residue_max_fraction=config_provider.get_float(
+                        "transform.depth_painting.residue_max_fraction", cls.residue_max_fraction),
+                residue_grow_pixels=config_provider.get_int(
+                        "transform.depth_painting.residue_grow_pixels", cls.residue_grow_pixels),
                 matte_model=config_provider.get_str("transform.depth_painting.matte_model", "birefnet-general"),
                 matte_on_cpu=config_provider.get_bool("transform.depth_painting.matte_on_cpu", True),
                 min_matte_coverage=config_provider.get_float("transform.depth_painting.min_matte_coverage", 0.4),
