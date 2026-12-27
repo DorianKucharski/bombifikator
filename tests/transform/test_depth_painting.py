@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import dataclasses
 import unittest
 
 import numpy
 
 from sharedkernel.utils.geometry import BoundingBox
 from transform.character_prompt import CLOSE_UP_PHRASE, CloseUpRule, depth_framing
-from transform.depth_painting import (control_image, head_region, lifted, matted, owned_by_nearer, paint_mask,
-                                      softened_within)
+from transform.depth_painting import (control_image, found_head, head_region, lifted, matted, owned_by_nearer,
+                                      paint_mask, softened_within)
+from transform.scene_inpainting import grown_around
 from transform.scene_inpainting import InpaintWindow, inpaint_window
 from transform.transform_config import DepthPaintingConfig
 
@@ -57,6 +59,77 @@ class TestPaintMask(unittest.TestCase):
         mask = paint_mask(_silhouette(), _PERSON, _HEAD, _CONFIG)
         self.assertTrue(mask[200, _PERSON.left - 1])
         self.assertFalse(mask[200, _PERSON.left - 10])
+
+
+_HEAD_AREA = dataclasses.replace(_CONFIG, head_area_mask=True)
+_RISE = int(_PERSON.height * _CONFIG.headroom_ratio)
+_SIDE = int(_HEAD.width * _CONFIG.head_side_ratio)
+
+
+def _column_strip_mask(silhouette: numpy.ndarray, person: BoundingBox, head: BoundingBox) -> numpy.ndarray:
+    grown = grown_around(silhouette, person, _CONFIG.mask_growth_ratio)
+    raised = lifted(grown, int(person.height * _CONFIG.headroom_ratio))
+    headroom = numpy.zeros_like(grown)
+    headroom[:, head.left:head.right] = raised[:, head.left:head.right]
+    return numpy.maximum(grown, headroom)
+
+
+class TestHeadAreaMask(unittest.TestCase):
+
+    def test_switched_off_the_mask_is_the_column_strip_byte_for_byte(self) -> None:
+        expected = _column_strip_mask(_silhouette(), _PERSON, _HEAD)
+        actual = paint_mask(_silhouette(), _PERSON, _HEAD, _CONFIG)
+        self.assertEqual(expected.dtype, actual.dtype)
+        self.assertEqual(expected.tobytes(), actual.tobytes())
+
+    def test_the_head_area_switch_is_off_by_default(self) -> None:
+        self.assertFalse(_CONFIG.head_area_mask)
+
+    def test_the_area_reaches_past_the_head_box_by_the_side_ratio(self) -> None:
+        mask = paint_mask(_silhouette(), _PERSON, _HEAD, _HEAD_AREA)
+        row = _HEAD.top - 1
+        self.assertTrue(mask[row, _HEAD.left - _SIDE])
+        self.assertTrue(mask[row, _HEAD.right + _SIDE - 1])
+        self.assertFalse(mask[row, _HEAD.left - _SIDE - 1])
+        self.assertFalse(mask[row, _HEAD.right + _SIDE])
+
+    def test_the_area_is_raised_above_the_head_by_the_headroom(self) -> None:
+        mask = paint_mask(_silhouette(), _PERSON, _HEAD, _HEAD_AREA)
+        self.assertTrue(mask[_HEAD.top - _RISE, _HEAD.left - _SIDE])
+        self.assertFalse(mask[_HEAD.top - _RISE - 1, 90])
+
+    def test_the_area_is_filled_beside_the_head_where_the_silhouette_is_not(self) -> None:
+        mask = paint_mask(_silhouette(), _PERSON, _HEAD, _HEAD_AREA)
+        self.assertTrue(mask[_HEAD.top - _RISE:_HEAD.bottom, _HEAD.left - _SIDE:_HEAD.right + _SIDE].all())
+
+    def test_nothing_is_added_below_the_bottom_of_the_head(self) -> None:
+        silhouette = _silhouette()
+        grown = grown_around(silhouette, _PERSON, _CONFIG.mask_growth_ratio)
+        mask = paint_mask(silhouette, _PERSON, _HEAD, _HEAD_AREA)
+        numpy.testing.assert_array_equal(grown[_HEAD.bottom:], mask[_HEAD.bottom:])
+
+    def test_the_grown_silhouette_is_kept(self) -> None:
+        grown = grown_around(_silhouette(), _PERSON, _CONFIG.mask_growth_ratio)
+        mask = paint_mask(_silhouette(), _PERSON, _HEAD, _HEAD_AREA)
+        self.assertTrue(numpy.all(mask >= grown))
+
+    def test_the_area_is_clipped_at_the_photo_edges(self) -> None:
+        person = BoundingBox(left=0, top=10, right=60, bottom=210)
+        head = BoundingBox(left=5, top=5, right=45, bottom=60)
+        silhouette = numpy.zeros((400, 200), dtype=bool)
+        silhouette[person.top:person.bottom, person.left:person.right] = True
+        mask = paint_mask(silhouette, person, head, _HEAD_AREA)
+        self.assertEqual(silhouette.shape, mask.shape)
+        self.assertTrue(mask[0, 0])
+        self.assertTrue(mask[0, head.right + int(head.width * _CONFIG.head_side_ratio) - 1])
+
+    def test_a_missing_head_uses_the_top_of_the_person_box(self) -> None:
+        head = found_head(_PERSON, None, _HEAD_AREA)
+        side = int(_PERSON.width * _CONFIG.head_side_ratio)
+        mask = paint_mask(_silhouette(), _PERSON, head, _HEAD_AREA)
+        self.assertTrue(mask[_PERSON.top - _RISE, _PERSON.left - side])
+        self.assertTrue(mask[_PERSON.top - _RISE, _PERSON.right + side - 1])
+        self.assertFalse(mask[head.bottom + 10, _PERSON.left - side])
 
 
 def _boxed(top: int, left: int, bottom: int, right: int) -> numpy.ndarray:
