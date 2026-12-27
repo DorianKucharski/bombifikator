@@ -25,6 +25,7 @@ from transform.depth_occlusion import nearer_than_person
 from transform.depth_painting import (DEPTH_NEGATIVE_PROMPT, control_image, found_head, head_region, matted,
                                       owned_by_nearer, paint_mask, softened_within)
 from transform.lama_inpainter import LamaInpainter
+from transform.patch_cleanup import cleaned
 from transform.painting_plan import PaintingTask, read_plan, write_plan
 from transform.head_locator import HeadLocator, isolated, on_white
 from transform.person_compositor import (HeadFit, PlacedCharacter, behind, pasted, placed_on_canvas,
@@ -38,7 +39,7 @@ from transform.background_fill import FILL_NEGATIVE_PROMPT, FILL_PROMPT, hole_to
 from transform.qwen_painter import (EncodedPrompt, QwenBackgroundFiller, QwenDepthPainter, QwenEmbeddedPainter,
                                     QwenPromptEncoder, QwenScenePainter)
 from transform.scene_inpainting import grown_around, inpaint_window, pasted_back, window_image, window_mask
-from transform.transform_config import (CharacterLoraConfig, DepthPaintingConfig, DescriptionConfig,
+from transform.transform_config import (CharacterLoraConfig, CleanupConfig, DepthPaintingConfig, DescriptionConfig,
                                         MatchingConfig, RenderingConfig, SegmentationConfig, TransformPaths)
 
 LOGGER = get_logger("transform.staged_transform")
@@ -569,14 +570,17 @@ def _clear_people(photos: dict[str, Path], tasks_by_photo: dict[str, list[Painti
 
 def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, cleared: numpy.ndarray,
                     disparity: numpy.ndarray, tasks: tuple[PaintingTask, ...], encoded: dict[str, EncodedPrompt],
-                    output_dir: Path, rendering: RenderingConfig, depth: DepthPaintingConfig) -> numpy.ndarray:
+                    output_dir: Path, rendering: RenderingConfig, depth: DepthPaintingConfig,
+                    cleanup: CleanupConfig) -> numpy.ndarray:
     photo_shape = cleared.shape
     silhouettes = {task.person_index: _silhouette(output_dir, task, photo_shape[:2]) for task in tasks}
     ordered = _farthest_tasks_first(tasks, disparity, silhouettes)
     owned = owned_by_nearer(tuple(silhouettes[task.person_index] for task in ordered))
+    union = numpy.zeros(photo_shape[:2], dtype=bool)
     canvas = cleared
     for rank, task in enumerate(ordered):
         mask = paint_mask(owned[rank], task.box, found_head(task.box, task.head, depth), depth)
+        union |= mask > 0
         window = inpaint_window(task.box, canvas.shape, depth.context_ratio, depth.render_pixels)
         control = control_image(softened_within(disparity, head_region(task.box, task.head, photo_shape, depth)),
                                 window)
@@ -591,11 +595,11 @@ def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, clear
                     1.0 - kept.sum() / max(1, int((mask > 0).sum())))
         canvas = pasted_back(canvas, painted, kept.astype(numpy.float32), window, depth.feather_pixels)
         torch.cuda.empty_cache()
-    return canvas
+    return cleaned(canvas, cleared, union, cleanup, depth.feather_pixels)
 
 
 def depict_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: CharacterLoraConfig,
-                 rendering: RenderingConfig, depth: DepthPaintingConfig) -> int:
+                 rendering: RenderingConfig, depth: DepthPaintingConfig, cleanup: CleanupConfig) -> int:
     tasks = read_plan(output_dir / PLAN_FILE_NAME)
     encoded: dict[str, EncodedPrompt] = torch.load(output_dir / PROMPTS_FILE_NAME, weights_only=False)
     ensure_directory(output_dir / DEPICTED_DIR_NAME)
@@ -624,7 +628,7 @@ def depict_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: Ch
                     frozenset(task.slug for task in tasks)).characters)
             remover = BackgroundRemover(depth.matte_model, depth.matte_on_cpu)
         depicted = _depicted_photo(painter, remover, cleared, disparity, tuple(photo_tasks), encoded, output_dir,
-                                   rendering, depth)
+                                   rendering, depth, cleanup)
         cv2.imwrite(str(depicted_path(output_dir, photo_stem)), depicted)
         finished += 1
         LOGGER.info("depicted photo finished: photo=%s people=%d", photo_stem, len(photo_tasks))
