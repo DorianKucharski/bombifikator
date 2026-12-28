@@ -35,8 +35,20 @@ def paint_mask(silhouette: numpy.ndarray, person: BoundingBox, head: BoundingBox
         headroom[area.top:area.bottom, area.left:area.right] = 1
         return numpy.maximum(grown, headroom)
     raised = lifted(grown, rise)
+    if config.rounded_headroom:
+        return numpy.maximum(grown, raised * head_dome(head, rise, grown.shape))
     headroom[:, head.left:head.right] = raised[:, head.left:head.right]
     return numpy.maximum(grown, headroom)
+
+
+def head_dome(head: BoundingBox, rise: int, shape: tuple[int, ...]) -> numpy.ndarray:
+    rows, columns = numpy.ogrid[:shape[0], :shape[1]]
+    half_width = max(head.width / 2, 1.0)
+    below = max(head.height / 2, half_width)
+    reach = numpy.where(rows < head.top, rise + below, below)
+    across = (columns + 0.5 - (head.left + head.right) / 2) / half_width
+    down = (rows + 0.5 - head.top) / reach
+    return (across ** 2 + down ** 2 <= 1.0).astype(numpy.uint8)
 
 
 def head_area(head: BoundingBox, rise: int, shape: tuple[int, ...], config: DepthPaintingConfig) -> BoundingBox:
