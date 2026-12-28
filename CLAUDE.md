@@ -21,7 +21,8 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 
 Najlepszy wynik w `data/output/matte_v1/depicted` (pasek `matte_compare`: oryginał | `depth_v4en` | `matte_v1`).
 
-- **Dwa przełączniki do sprawdzenia na podzie (2026-12-27, SHI-266), oba domyślnie wyłączone.**
+- **Dwa przełączniki sprawdzone na podzie i odrzucone (2026-12-27, SHI-266; próba 2026-12-28, SHI-307),
+  oba zostają domyślnie wyłączone.** Wynik w sekcji „Wynik wspólnej próby trzech poprawek” na końcu pliku.
   `head_area_mask` w `[transform.depth_painting]`: zamiast pasa kolumn głowy maska dostaje wypełniony
   prostokąt wokół głowy (`found_head`), szerszy o `head_side_ratio` szerokości głowy z każdej strony,
   podniesiony o `headroom_ratio` wysokości osoby i kończący się na dole głowy. Ma usunąć pionowe cięcia
@@ -33,8 +34,8 @@ Najlepszy wynik w `data/output/matte_v1/depicted` (pasek `matte_compare`: orygin
   czyszczenia nie ma: tak jest w kasynie (45%, cała maź pod dużą grupą). Ma usunąć szarą maź za osobą 4 w barze na 7, pewność
   niska. `cleared/` to obraz po obu przebiegach, więc `transform cleanup` dalej się zgadza, ale `depict`
   bierze gotowy `cleared/`, więc drugie czyszczenie działa tylko w nowym katalogu. Powtórka `cleanup` po
-  przebiegu z `head_area_mask` potrzebuje tego samego przełącznika. Oba nieudowodnione, dopóki pod ich nie
-  sprawdzi. Włączenie bez zmiany kodu: `BOMBIFIKATOR_TRANSFORM_DEPTH_PAINTING_HEAD_AREA_MASK=true`,
+  przebiegu z `head_area_mask` potrzebuje tego samego przełącznika. Na podzie żaden nie przeszedł ślepej
+  oceny na swoim zdjęciu w obu ziarnach. Włączenie do dalszych prób bez zmiany kodu: `BOMBIFIKATOR_TRANSFORM_DEPTH_PAINTING_HEAD_AREA_MASK=true`,
   `BOMBIFIKATOR_TRANSFORM_DEPTH_PAINTING_SECOND_CLEAR=true` albo kopia `config/config.toml` podana w `--config`.
 - **Szare łaty po ostatniej postaci (2026-12-27, SHI-220).** `patch_cleanup.py` bierze tylko zmienione
   piksele w sumie masek malowania. Z brzegu zdjęcia zalewamy obszar do czarnej kreski (jasność poniżej 40,
@@ -167,7 +168,8 @@ Wynik w `data/output/depth_v1/depicted`, paski porównawcze (oryginał | `cut_v8
   `[transform.depth_painting]` ustaw `two_pass_close_up = true`. Najpierw model maluje postać
   w szerszym oknie z szarym marginesem poza zdjęciem. Cel to głowa na 15% wysokości okna
   (`target_head_ratio`). Potem model dopracowuje powiększony wycinek w tej samej masce
-  (`refine_strength = 0.35`, wartość 0 pomija drugi przebieg). Jakość sprawdzimy dopiero na podzie.
+  (`refine_strength = 0.35`, wartość 0 pomija drugi przebieg). Na podzie 2026-12-28 (SHI-307) przegrał
+  w ślepej ocenie wszystkie 8 par, więc zostaje wyłączony.
 - **Prompt niesie kadr** (`depth_framing`: close-up, full figure albo upper body) i mówi „inside”
   zamiast „standing”, bo ludzie siedzą i robią selfie. Rozmycie głębi głowy wchodzi teraz płynnie,
   twardy prostokąt rysował się na mapie i model malował wzdłuż niego.
@@ -928,3 +930,59 @@ Daje to orientacyjnie 2 × 60 × (19 + 9 × 0,35)/27 ≈ 98 min, a dla combined
    rsync -rlt --exclude depth --exclude prompts.pt "$POD:/root/bombifikator/data/output/combined_probe/" data/output/combined_probe/
    .venv/bin/python -m scripts.combined_strips
    ```
+
+## Wynik wspólnej próby trzech poprawek, 2026-12-28 (SHI-307, SHI-308, SHI-309)
+
+Jeden pod A100 SXM 80 GB, 3 h 28 min, koszt ok. **7,71 USD** z limitu 25 USD. 38 ślepych par
+(oryginał | A | B, druga strona to `cleanup_v2` z tego samego ziarna) w `data/output/combined_probe/blind/`,
+klucz w `data/output/combined_probe/key/key.toml`, werdykt Designera w SHI-308.
+
+Reguła włączenia: wygrana na zdjęciu, które poprawka celuje, w obu ziarnach 42 i 7; brak przegranej
+na grupie `688748737`, parkingu `736044899` i kuchni `784424977`; bez połowicznych wygranych.
+**Żadna poprawka jej nie spełnia, więc nic nie włączamy.** Wszystkie trzy przełączniki zostają `false`.
+
+| Zdjęcie | Ziarno | head_area | second_clear | two_pass | combined |
+| --- | ---: | :---: | :---: | :---: | :---: |
+| winda `685778925` | 42 | przegrana | – | przegrana | przegrana |
+| winda `685778925` | 7 | przegrana | – | przegrana | przegrana |
+| grupa `688748737` | 42 | przegrana | – | – | przegrana |
+| grupa `688748737` | 7 | przegrana | – | – | przegrana |
+| bar `689156229` | 42 | przegrana | wygrana | przegrana | przegrana |
+| bar `689156229` | 7 | wygrana | przegrana | przegrana | przegrana |
+| auto `732243094` | 42 | przegrana | – | przegrana | przegrana |
+| auto `732243094` | 7 | remis | – | przegrana | przegrana |
+| kasyno `732644391` | 42 | wygrana | – | przegrana | przegrana |
+| kasyno `732644391` | 7 | przegrana | – | przegrana | przegrana |
+| parking `736044899` | 42 | wygrana | – | – | wygrana |
+| parking `736044899` | 7 | wygrana | – | – | wygrana |
+| kuchnia `784424977` | 42 | wygrana | – | – | wygrana |
+| kuchnia `784424977` | 7 | wygrana | – | – | wygrana |
+
+- **`head_area_mask` odpada.** Przegrywa na windzie, swoim celu, w obu ziarnach i na grupie w obu ziarnach.
+  Wygrywa na parkingu i w kuchni, czyli tam, gdzie cięć hełmów nie było. W barze na 7 zamienia szarego
+  ducha pod lampą w rozpoznawalnego żołnierza w hełmie (najlepsza zmiana całej próby), ale głowa i ręka
+  wiszą bez tułowia. W kasynie na 42 wygrywa rogami Sułtana, a żołnierz za nim znika.
+- **`second_clear` odpada.** Duch pod lampą jest na ziarnie 7 i tam przegrywa: w szarej sylwetce wisi
+  oderwana dłoń. Wygrana na 42 dotyczy uśmiechu i brody z przodu, nie ducha.
+- **`two_pass_close_up` odpada.** Przegrywa wszystkie 8 par na czterech zdjęciach ze zbliżeniami:
+  brązowe smugi zamiast twarzy w windzie, ucięte twarze w barze, za duże twarze w kasynie.
+- **`combined` odpada.** Przegrywa wszystkie 10 par na zdjęciach z celami i grupę w obu ziarnach.
+  Wygrywa tylko na parkingu i w kuchni, tak jak `head_area`, który jest w nim włączony.
+
+Designer pokazałby znajomym tylko parking na 7 i kuchnię na obu ziarnach. Co blokuje resztę (w zwycięskich
+wersjach z każdej pary):
+
+- winda: hełmy po lewej przecinają się nawzajem (42), prosta pionowa linia ucina hełm z przodu (7);
+- grupa: pionowe cięcia kilku hełmów (42), turban i twarz Sułtana pocięte wzdłuż nakładania się (7);
+- bar: czarna dziura zamiast twarzy żołnierza obok Sułtana (42), półprzezroczysty szary duch pod lampą
+  albo, z `head_area`, głowa i ręka bez tułowia (7);
+- auto: pasażer w żółtym bez głowy na obu ziarnach;
+- kasyno: pionowe cięcie zabiera lewą połowę głowy Sułtana (42), Torpeda traci pół twarzy na prostej
+  krawędzi (7);
+- parking na 42: różowe włosy kończą się poziomym cięciem na tle nieba.
+
+Wspólny wróg to proste cięcia przez głowy i znikające postacie, a nie szare plamy czy kadr zbliżenia.
+Następna poprawka powinna celować w granicę maski między nakładającymi się osobami.
+
+Na następny pod: kontener ma limit ok. 14 CPU, a torch widzi 128 rdzeni i ładuje LoRA po 6 min.
+Przed renderem ustaw `OMP_NUM_THREADS=14 MKL_NUM_THREADS=14`, wtedy ładowanie trwa poniżej 2 min.
