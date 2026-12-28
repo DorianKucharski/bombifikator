@@ -1006,11 +1006,18 @@ kontury narysowane na `cleanup_v2`. Nakładki i tabela w `data/output/overlap_cu
 - **Parking na 42: poziomego cięcia nie robi maska.** Góra maski jest zaokrąglona, okno zaczyna się
   100 px wyżej, a włosy kończą się ok. 15 px wewnątrz maski, więc tę linię rysuje sam model. Pionowe
   cięcie włosów z lewej to znowu `head.left`.
-- **Odrzucone podejrzenia.** `matted` nie tworzy prostych krawędzi, bo bierze tylko część maski. Gdy matte
-  sięga brzegu, prosty brzeg maski staje się brzegiem wklejenia (rozmycie 15 px łagodzi ok. 7 px).
-  `owned_by_nearer` nie dokłada ani jednego piksela prostej krawędzi. `cleanup` w grupie nic nie zmienia,
-  a w windzie nie dotyka kolumn cięcia. Pozostałe proste odcinki to krawędzie samych sylwetek z `encode`,
-  głównie na tułowiach.
+- **Odrzucone podejrzenia.** `owned_by_nearer` nie dokłada ani jednego piksela prostej krawędzi. `cleanup`
+  w grupie nic nie zmienia, a w windzie nie dotyka kolumn cięcia. Okno nie ucina żadnej maski: przy obu
+  wariantach 0 pikseli maski leży poza oknem, więc brzeg okna nie robi prostego brzegu matte.
+- **`matted` tylko przenosi prosty brzeg maski, ocena zastępcza.** Matte z BiRefNet nie były zapisywane,
+  więc wklejenie szacuję z gotowego renderu: piksele różne od `cleared/` o ponad 30 (suma kanałów) w masce
+  osoby, minus maski osób bliższych (`*_paste_proxy_run15.jpg`, grube kontury). To tylko przybliżenie: łączy
+  matte, rozmycie brzegu i to, co narysował model. W kasynie na 42 tak liczony brzeg wklejenia Sułtana biegnie
+  dokładnie po kolumnie x=999. W strefach głów dalszych osób proste odcinki od 15 px leżą na prostym brzegu
+  maski w grupie 67 z 67 (42) i 56 z 79 (7), w kasynie 76 z 98 i 112 ze 170, w windzie 53 ze 190 i 63 ze 175.
+  Reszta to brzeg poza prostą krawędzią maski: matte albo kreska modelu, tego nie rozdzielę bez zapisanych
+  matte. Zaokrąglona maska nie gwarantuje więc zaokrąglonego wklejenia, gdy matte samo ma prosty brzeg
+  i pokrycie przekroczy `min_matte_coverage`.
 - **Przełącznik `rounded_headroom` w `[transform.depth_painting]`, domyślnie `false`.** Pas to podniesiona
   sylwetka przycięta kopułą (`head_dome`) zamiast kolumn. To elipsa najszersza na górze głowy, szeroka
   na głowę. Sięga w górę o zapas plus pół głowy, a w dół o pół głowy. Dla płaskiej ramki, np. przy braku
@@ -1018,10 +1025,28 @@ kontury narysowane na `cleanup_v2`. Nakładki i tabela w `data/output/overlap_cu
   To nie jest wypełniony prostokąt (`head_area_mask`), nie przycina zapasu na dalszej sylwetce (SHI-171)
   i nie poszerza maski. Wyłączony daje maski bajt w bajt jak `origin/main` (testy i 27 masek z danych).
   Włączenie: `BOMBIFIKATOR_TRANSFORM_DEPTH_PAINTING_ROUNDED_HEADROOM=true`.
-- **Liczby na zapisanych maskach** (odcinki prostej krawędzi od 15 px, dołożone przez pas, przed → po):
-  w maskach dalszych osób winda 189 → 53, grupa 180 → 34, kasyno 329 → 31, bar 258 → 44, auto 0 → 0.
-  W strefie własnej głowy kuchnia 384 → 153, parking 253 → 105. Maska kuchni zmienia się o 0,2%,
-  parkingu o 1,4%, reszta do 6,8% (kasyno, osoba 2).
+- **Liczby na zapisanych maskach** (te same maski dla obu ziaren, przed → po). Prosty odcinek to brzeg
+  maski w jednej kolumnie albo jednym wierszu na co najmniej N pikseli, bez brzegu zdjęcia. Strefa głowy
+  to ramka głowy z planu (bez głowy: górne 20% ramki osoby) poszerzona o `head_side_ratio` z każdej strony
+  i podniesiona o zapas `headroom_ratio`, do dołu głowy. Liczę brzegi maski każdej osoby w strefach głów
+  osób malowanych wcześniej, osobno w strefie jej własnej głowy, a osobno w całych maskach dalszych osób.
+
+  | Zdjęcie | głowy dalszych, N=15 | głowy dalszych, N=40 | własna głowa, N=15 | własna głowa, N=40 | całe dalsze maski, N=15 |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | winda | 68 → 68 | 0 → 0 | 907 → 473 | 660 → 88 | 531 → 436 |
+  | grupa | 139 → 77 | 111 → 0 | 1257 → 676 | 944 → 77 | 1136 → 1007 |
+  | kasyno | **116 → 134** | 13 → 0 | 1051 → 455 | 697 → 42 | 610 → 457 |
+  | parking | 0 → 0 | 0 → 0 | 283 → 135 | 253 → 0 | 0 → 0 |
+  | kuchnia | 0 → 0 | 0 → 0 | 461 → 230 | 374 → 140 | 0 → 0 |
+  | bar | 30 → 30 | 0 → 0 | 1470 → 600 | 1088 → 107 | 538 → 324 |
+  | auto | 46 → 17 | 0 → 0 | 232 → 102 | 176 → 46 | 28 → 28 |
+
+  Kasyno przy N=15 jest gorsze. Kopuła zabiera 85 ze 116 pikseli kolumny x=999 w głowie Sułtana, ale odsłania
+  103 piksele jego własnej sylwetki z `encode` na x≈1035–1045. Ta krawędź przesuwa się o 45 px na 280 wierszy,
+  więc przy N=15 liczy się jako prosta, a stara kolumna ją zakrywała. Przy N=40 zostaje 0. Czy model zrobi
+  z niej cięcie, pokaże dopiero render. W windzie cięcie hełmu osoby 4 leży poniżej jej strefy głowy
+  (głowy nie znaleziono, strefa to górne 20% ramki), więc strefa go nie łapie, łapią je liczby własnej głowy
+  osoby 0. Maska kuchni zmienia się o 0,2%, parkingu o 1,4%, reszta do 6,8% (kasyno, osoba 2).
 - **Nie sprawdzone na renderze.** Maski są inne, ale model może dalej rysować hełm do brzegu maski albo
   ciąć sam w gładkiej masce, jak włosy na parkingu. Przed włączeniem potrzebna ślepa próba na podzie
   na windzie, grupie i kasynie w obu ziarnach, z parkingiem i kuchnią jako kontrolą.
