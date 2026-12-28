@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -236,6 +237,16 @@ class TestSecondClearConfig(unittest.TestCase):
         self.assertFalse(committed.second_clear)
         self.assertFalse(committed.head_area_mask)
         self.assertFalse(committed.two_pass_close_up)
+
+    def test_the_rounded_headroom_switch_is_off_by_default_and_in_the_committed_config(self) -> None:
+        committed = ConfigProvider.from_file(Path("config/config.toml"))
+        self.assertFalse(DepthPaintingConfig.from_config_provider(_PROVIDER).rounded_headroom)
+        self.assertFalse(DepthPaintingConfig.from_config_provider(committed).rounded_headroom)
+
+    def test_the_rounded_headroom_switch_is_read_from_the_environment(self) -> None:
+        committed = ConfigProvider.from_file(Path("config/config.toml"))
+        with patch.dict(os.environ, {"BOMBIFIKATOR_TRANSFORM_DEPTH_PAINTING_ROUNDED_HEADROOM": "true"}):
+            self.assertTrue(DepthPaintingConfig.from_config_provider(committed).rounded_headroom)
 
     def test_an_even_residue_window_is_rejected(self) -> None:
         with self.assertRaises(ValueError):

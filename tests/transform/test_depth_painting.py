@@ -7,8 +7,8 @@ import numpy
 
 from sharedkernel.utils.geometry import BoundingBox
 from transform.character_prompt import CLOSE_UP_PHRASE, CloseUpRule, depth_framing
-from transform.depth_painting import (control_image, found_head, head_region, lifted, matted, owned_by_nearer,
-                                      paint_mask, softened_within)
+from transform.depth_painting import (control_image, found_head, head_dome, head_region, lifted, matted,
+                                      owned_by_nearer, paint_mask, softened_within)
 from transform.scene_inpainting import grown_around
 from transform.scene_inpainting import InpaintWindow, inpaint_window
 from transform.transform_config import DepthPaintingConfig
@@ -130,6 +130,96 @@ class TestHeadAreaMask(unittest.TestCase):
         self.assertTrue(mask[_PERSON.top - _RISE, _PERSON.left - side])
         self.assertTrue(mask[_PERSON.top - _RISE, _PERSON.right + side - 1])
         self.assertFalse(mask[head.bottom + 10, _PERSON.left - side])
+
+
+_ROUNDED = dataclasses.replace(_CONFIG, rounded_headroom=True)
+_STRAIGHT_LIMIT = 12
+_NEARER_PERSON = BoundingBox(left=90, top=90, right=210, bottom=590)
+_NEARER_HEAD = BoundingBox(left=120, top=90, right=180, bottom=150)
+_FARTHER_HEAD_ZONE = numpy.s_[30:140, 80:140]
+
+
+def _person_with_shoulders() -> numpy.ndarray:
+    rows, columns = numpy.ogrid[:700, :300]
+    head = (rows - 120) ** 2 + (columns - 150) ** 2 <= 30 ** 2
+    neck = (rows >= 140) & (rows < 150) & (columns >= 138) & (columns < 162)
+    body = (rows >= 150) & (rows < _NEARER_PERSON.bottom) & (columns >= _NEARER_PERSON.left) & (
+            columns < _NEARER_PERSON.right)
+    return head | neck | body
+
+
+def _longest_straight_run(mask: numpy.ndarray) -> int:
+    padded = numpy.pad(mask > 0, 1, mode="edge")
+    inside = padded[1:-1, 1:-1]
+    sides = (inside & ~padded[1:-1, :-2], inside & ~padded[1:-1, 2:])
+    caps = (inside & ~padded[:-2, 1:-1], inside & ~padded[2:, 1:-1])
+    lines = [edge[:, column] for edge in sides for column in range(edge.shape[1])]
+    lines += [edge[row] for edge in caps for row in range(edge.shape[0])]
+    return max((_longest_true_run(line) for line in lines), default=0)
+
+
+def _longest_true_run(line: numpy.ndarray) -> int:
+    changes = numpy.flatnonzero(numpy.diff(numpy.concatenate(([0], line.astype(numpy.int8), [0]))))
+    return int((changes[1::2] - changes[::2]).max(initial=0))
+
+
+def _nearer_mask(config: DepthPaintingConfig) -> numpy.ndarray:
+    return paint_mask(_person_with_shoulders(), _NEARER_PERSON, _NEARER_HEAD, config)
+
+
+class TestRoundedHeadroom(unittest.TestCase):
+
+    def test_the_rounded_headroom_switch_is_off_by_default(self) -> None:
+        self.assertFalse(_CONFIG.rounded_headroom)
+
+    def test_switched_off_a_person_with_shoulders_gets_the_column_strip_byte_for_byte(self) -> None:
+        expected = _column_strip_mask(_person_with_shoulders(), _NEARER_PERSON, _NEARER_HEAD)
+        actual = _nearer_mask(_CONFIG)
+        self.assertEqual(expected.dtype, actual.dtype)
+        self.assertEqual(expected.tobytes(), actual.tobytes())
+
+    def test_the_column_strip_cuts_a_farther_head_on_a_straight_line(self) -> None:
+        cut = _nearer_mask(_CONFIG)[_FARTHER_HEAD_ZONE]
+        self.assertGreater(_longest_straight_run(cut), _STRAIGHT_LIMIT)
+
+    def test_the_rounded_headroom_has_no_straight_edge_over_a_farther_head(self) -> None:
+        cut = _nearer_mask(_ROUNDED)[_FARTHER_HEAD_ZONE]
+        self.assertLessEqual(_longest_straight_run(cut), _STRAIGHT_LIMIT)
+
+    def test_the_mask_still_reaches_above_the_head_by_the_headroom(self) -> None:
+        mask = _nearer_mask(_ROUNDED)
+        rise = int(_NEARER_PERSON.height * _CONFIG.headroom_ratio)
+        self.assertTrue(mask[90 - rise + 2, 150])
+        self.assertFalse(mask[90 - rise - 8, 150])
+
+    def test_the_grown_silhouette_is_kept(self) -> None:
+        grown = grown_around(_person_with_shoulders(), _NEARER_PERSON, _CONFIG.mask_growth_ratio)
+        self.assertTrue(numpy.all(_nearer_mask(_ROUNDED) >= grown))
+
+    def test_the_raised_shoulders_do_not_fill_the_sides_of_the_face(self) -> None:
+        grown = grown_around(_person_with_shoulders(), _NEARER_PERSON, _CONFIG.mask_growth_ratio)
+        mask = _nearer_mask(_ROUNDED)
+        numpy.testing.assert_array_equal(grown[_NEARER_HEAD.top + _NEARER_HEAD.height // 2:],
+                                         mask[_NEARER_HEAD.top + _NEARER_HEAD.height // 2:])
+
+    def test_the_headroom_never_reaches_past_the_head_columns(self) -> None:
+        grown = grown_around(_person_with_shoulders(), _NEARER_PERSON, _CONFIG.mask_growth_ratio)
+        added = (_nearer_mask(_ROUNDED) > 0) & (grown == 0)
+        self.assertFalse(added[:, :_NEARER_HEAD.left].any())
+        self.assertFalse(added[:, _NEARER_HEAD.right:].any())
+
+    def test_a_flat_head_box_gets_a_round_dome_instead_of_a_flat_sliver(self) -> None:
+        head = BoundingBox(left=20, top=200, right=280, bottom=240)
+        dome = head_dome(head, 30, (500, 300))
+        self.assertTrue(dome[head.top + head.width // 2 - 2, 150])
+        self.assertFalse(dome[head.top + head.width // 2 + 2, 150])
+        self.assertTrue(dome[head.top - 30 - head.width // 2 + 2, 150])
+
+    def test_the_dome_is_widest_at_the_top_of_the_head(self) -> None:
+        dome = head_dome(_NEARER_HEAD, 50, (700, 300))
+        widths = dome.sum(axis=1)
+        self.assertEqual(_NEARER_HEAD.width, widths.max())
+        self.assertEqual(_NEARER_HEAD.width, widths[_NEARER_HEAD.top])
 
 
 def _boxed(top: int, left: int, bottom: int, right: int) -> numpy.ndarray:

@@ -183,6 +183,7 @@ two_pass_close_up = false
 target_head_ratio = 0.15
 refine_strength = 0.35
 head_area_mask = false
+rounded_headroom = false
 second_clear = false
 residue_window_pixels = 9
 residue_max_deviation = 6.0
