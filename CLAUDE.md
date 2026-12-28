@@ -21,8 +21,11 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 
 Najlepszy wynik w `data/output/matte_v1/depicted` (pasek `matte_compare`: oryginał | `depth_v4en` | `matte_v1`).
 
-- **Skąd proste cięcia głów (2026-12-28, SHI-320), nowy przełącznik `rounded_headroom`, NIE sprawdzony
-  na renderze.** Szczegóły w sekcji „Proste cięcia głów” na końcu pliku.
+- **Skąd proste cięcia głów (2026-12-28, SHI-320), przełącznik `rounded_headroom` sprawdzony na podzie
+  (SHI-322, SHI-323) i odrzucony, zostaje domyślnie wyłączony.** Wygrywa 6 par, przegrywa 5, remisuje 3.
+  Na windzie nie wygrywa w żadnym ziarnie, w kasynie na 7 i na parkingu w obu ziarnach przegrywa, a cięcie
+  na celach znika najwyżej częściowo. Szczegóły w sekcjach „Proste cięcia głów” i „Wynik próby
+  `rounded_headroom`” na końcu pliku.
 
 - **Dwa przełączniki sprawdzone na podzie i odrzucone (2026-12-27, SHI-266; próba 2026-12-28, SHI-307),
   oba zostają domyślnie wyłączone.** Wynik w sekcji „Wynik wspólnej próby trzech poprawek” na końcu pliku.
@@ -1047,6 +1050,68 @@ kontury narysowane na `cleanup_v2`. Nakładki i tabela w `data/output/overlap_cu
   z niej cięcie, pokaże dopiero render. W windzie cięcie hełmu osoby 4 leży poniżej jej strefy głowy
   (głowy nie znaleziono, strefa to górne 20% ramki), więc strefa go nie łapie, łapią je liczby własnej głowy
   osoby 0. Maska kuchni zmienia się o 0,2%, parkingu o 1,4%, reszta do 6,8% (kasyno, osoba 2).
-- **Nie sprawdzone na renderze.** Maski są inne, ale model może dalej rysować hełm do brzegu maski albo
-  ciąć sam w gładkiej masce, jak włosy na parkingu. Przed włączeniem potrzebna ślepa próba na podzie
-  na windzie, grupie i kasynie w obu ziarnach, z parkingiem i kuchnią jako kontrolą.
+- **Sprawdzone na renderze i odrzucone**, wynik w sekcji „Wynik próby `rounded_headroom`” niżej.
+
+## Wynik próby `rounded_headroom`, 2026-12-28 (SHI-322, SHI-323)
+
+Jeden pod A100 SXM 80 GB (`p50ij8o0zjbdrn`), 7 zdjęć na ziarnach 42 i 7 z
+`BOMBIFIKATOR_TRANSFORM_DEPTH_PAINTING_ROUNDED_HEADROOM=true`, reszta przełączników jak na `main` (wyłączone),
+`CLEANUP_DURING_DEPICT=false`, potem `transform cleanup` lokalnie z tym samym przełącznikiem. Źródło jak
+w SHI-307: plan, maski, głębia i prompty z `data/output/overlap_new_s42`. Render 25 min na ziarno, przygotowanie
+podu 12 min. **Koszt: ok. $2,67** (1 h 12 min × $2,2178/h, GPU $2,19 + dysk $0,0278), limit był $10.
+Wyniki w `data/output/rounded_probe/`: `cleaned_s{42,7}`, paski `compare/` (oryginał | `cleanup_v2` |
+rounded), ślepe `blind/` (oryginał | A | B), klucz `key/key.toml`, werdykt Designera w SHI-323.
+
+Reguła włączenia: wygrana na windzie, grupie i kasynie w obu ziarnach; brak przegranej na grupie, parkingu
+i kuchni; bez połowicznych wygranych (cięcie znika tylko częściowo). **Nie spełnia jej, więc
+`rounded_headroom` zostaje `false`.** Winda: remis na 42 i przegrana na 7. Kasyno: przegrana na 7.
+Parking: przegrana w obu ziarnach. Grupa i kasyno na 42 to wygrane, ale połowiczne.
+
+Wynik z punktu widzenia `rounded_headroom` (strona odczytana z klucza). Kolumna „cięcie” to ocena Designera
+dla całej pary, w większości przypadków opisuje obie strony.
+
+| Zdjęcie | Ziarno | Wynik | Cięcie | Dlaczego (Designer) |
+| --- | ---: | :---: | --- | --- |
+| winda `685778925` | 42 | remis | zostaje | w obu pionowe cięcie lewego hełmu i pas zdjęcia przez prawą twarz |
+| winda `685778925` | 7 | przegrana | zostaje | `cleanup_v2` ma czystsze ręce środkowej postaci, rounded zostawia ducha dłoni; obie tną górne hełmy |
+| grupa `688748737` | 42 | wygrana | częściowo | kopuła tylnego hełmu i więcej różowych włosów; hełm uśmiechniętej postaci traci prawie pół szerokości |
+| grupa `688748737` | 7 | wygrana | częściowo | wraca łuk środkowego hełmu; najwyższy tylny hełm dalej płaski u góry, lewy brzeg Sułtana ucięty |
+| kasyno `732644391` | 42 | wygrana | częściowo | więcej lewego oka Sułtana; turban dalej kończy się pionowo, postać za nim to broda i kawałek hełmu |
+| kasyno `732644391` | 7 | przegrana | zostaje | `cleanup_v2` ma wyraźniejsze zielone oczy; prosty szew przez turban i usta |
+| parking `736044899` | 42 | przegrana | częściowo | `cleanup_v2` ma więcej różowych włosów przy szyi; lewa strona włosów i twarzy kończy się nagle |
+| parking `736044899` | 7 | przegrana | brak | `cleanup_v2` ma pełniejsze włosy i ciągłą koronę |
+| kuchnia `784424977` | 42 | wygrana | częściowo | naturalniejszy lewy łuk hełmu; wizjer dalej kończy się nagle |
+| kuchnia `784424977` | 7 | remis | brak | w obu czysty hełm, dłonie i poza |
+| bar `689156229` | 42 | przegrana | zostaje | rounded zostawia długie włosy ze zdjęcia pod tylnym lewym hełmem |
+| bar `689156229` | 7 | wygrana | zostaje | więcej tylnej lewej postaci; `cleanup_v2` ma szarą półprzezroczystą postać pod hełmem |
+| auto `732243094` | 42 | wygrana | zostaje | znika ciemna plama za rogiem; w obu tylna postać bez głowy, oko Sułtana ucięte |
+| auto `732243094` | 7 | remis | zostaje | w obu postać w żółtym prawie bez głowy, broda z przodu zlewa się z Sułtanem |
+
+Razem 6 wygranych, 5 przegranych, 3 remisy. Designer pokazałby znajomym tylko 4 z 14 lepszych wyników:
+grupa na 7, kuchnia w obu ziarnach i parking na 7 (tam lepszy jest `cleanup_v2`).
+
+- **Kopuła pomaga tam, gdzie cięcie robiła sama maska, ale go nie usuwa.** Na grupie wraca łuk hełmów
+  w obu ziarnach, w kasynie na 42 więcej oka Sułtana. Turban dalej kończy się pionowo, a hełmy tracą
+  szerokość. To pasuje do ostrzeżenia z SHI-320: część prostego brzegu robi matte albo sam model,
+  nie maska.
+- **Winda się nie poprawia.** Cięcie hełmu osoby 4 leży poniżej jej strefy głowy (głowy nie znaleziono),
+  więc kopuła go nie dotyka.
+- **Parking przegrywa w obu ziarnach.** Maska zmienia się tu o 1,4%, a i tak `cleanup_v2` ma pełniejsze
+  włosy. Przy tak małej zmianie to może być też szum ziarna, ale reguła nie dopuszcza przegranej.
+
+Wady, które zostają na następny krok:
+
+- winda: pionowe cięcie lewego hełmu, pas zdjęcia przez prawą twarz, ucięte górne hełmy (obie strony,
+  oba ziarna), duży turkusowy płat pod spodem na 7;
+- grupa: hełm uśmiechniętej postaci traci prawie pół szerokości (42), najwyższy tylny hełm płaski u góry
+  i ucięty lewy brzeg Sułtana (7);
+- kasyno: turban kończy się pionowo, postać za Sułtanem to broda i kawałek hełmu (42), prosty szew przez
+  turban i usta tam, gdzie nakłada się tylna postać (7);
+- auto: postać w żółtym bez głowy na obu ziarnach, broda z przodu zlewa się z Sułtanem;
+- bar: ucięte góry hełmów, szara półprzezroczysta postać albo włosy ze zdjęcia pod tylnym lewym hełmem;
+- parking na 42: lewa strona włosów i twarzy kończy się nagle;
+- kuchnia na 42: wizjer kończy się nagle.
+
+Następna poprawka nie powinna już ruszać pasa zapasu nad głową. Do sprawdzenia zostaje brzeg matte BiRefNet
+i wklejenie między nakładającymi się osobami. Bez zapisanych matte z `depict` nie da się oddzielić prostego
+brzegu matte od kreski modelu, więc najpierw trzeba je zapisywać.
