@@ -206,6 +206,7 @@ class DepthPaintingConfig:
     target_head_ratio: float = 0.15
     refine_strength: float = 0.35
     head_area_mask: bool = False
+    rounded_headroom: bool = False
     second_clear: bool = False
     residue_window_pixels: int = 9
     residue_max_deviation: float = 6.0
@@ -257,6 +258,8 @@ class DepthPaintingConfig:
                 refine_strength=config_provider.get_float("transform.depth_painting.refine_strength",
                                                           cls.refine_strength),
                 head_area_mask=config_provider.get_bool("transform.depth_painting.head_area_mask", cls.head_area_mask),
+                rounded_headroom=config_provider.get_bool("transform.depth_painting.rounded_headroom",
+                                                          cls.rounded_headroom),
                 second_clear=config_provider.get_bool("transform.depth_painting.second_clear", cls.second_clear),
                 residue_window_pixels=config_provider.get_int(
                         "transform.depth_painting.residue_window_pixels", cls.residue_window_pixels),

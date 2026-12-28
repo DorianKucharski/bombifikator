@@ -21,6 +21,9 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 
 Najlepszy wynik w `data/output/matte_v1/depicted` (pasek `matte_compare`: oryginał | `depth_v4en` | `matte_v1`).
 
+- **Skąd proste cięcia głów (2026-12-28, SHI-320), nowy przełącznik `rounded_headroom`, NIE sprawdzony
+  na renderze.** Szczegóły w sekcji „Proste cięcia głów” na końcu pliku.
+
 - **Dwa przełączniki sprawdzone na podzie i odrzucone (2026-12-27, SHI-266; próba 2026-12-28, SHI-307),
   oba zostają domyślnie wyłączone.** Wynik w sekcji „Wynik wspólnej próby trzech poprawek” na końcu pliku.
   `head_area_mask` w `[transform.depth_painting]`: zamiast pasa kolumn głowy maska dostaje wypełniony
@@ -986,3 +989,39 @@ Następna poprawka powinna celować w granicę maski między nakładającymi si�
 
 Na następny pod: kontener ma limit ok. 14 CPU, a torch widzi 128 rdzeni i ładuje LoRA po 6 min.
 Przed renderem ustaw `OMP_NUM_THREADS=14 MKL_NUM_THREADS=14`, wtedy ładowanie trwa poniżej 2 min.
+
+## Proste cięcia głów, 2026-12-28 (SHI-320)
+
+Diagnoza tylko na CPU. Maski odtworzone obecnym kodem z `overlap_old_s{42,7}` (plan, sylwetki, głębia),
+kontury narysowane na `cleanup_v2`. Nakładki i tabela w `data/output/overlap_cut_probe/` (`table.md`,
+`*_overlay.jpg`: grube linie to pas zapasu na hełm, cienkie to sylwetka po wzroście, prostokąty to okno i głowa).
+
+- **Każde pionowe cięcie z oceny SHI-308 leży na kolumnie `head.left` albo `head.right`.** Źródło to linia
+  `headroom[:, head.left:head.right] = raised[...]` w `paint_mask`. Pas to cała sylwetka podniesiona
+  o `headroom_ratio`, przycięta do kolumn głowy. Podniesione barki wypełniają więc te kolumny także przy
+  twarzy i szyi, a maska ma tam pionowe boki. Winda: maska osoby 0 na x=354 tnie hełm osoby 4 (42),
+  ta sama kolumna tnie przedni hełm (7). Grupa: boki hełmów to kolumny głów (42), turban i twarz Sułtana
+  na x=670 (7). Kasyno: lewa połowa głowy Sułtana na x=999, cięcie jest już przed `cleanup` (42),
+  twarz Torpedy na x=458 (7).
+- **Parking na 42: poziomego cięcia nie robi maska.** Góra maski jest zaokrąglona, okno zaczyna się
+  100 px wyżej, a włosy kończą się ok. 15 px wewnątrz maski, więc tę linię rysuje sam model. Pionowe
+  cięcie włosów z lewej to znowu `head.left`.
+- **Odrzucone podejrzenia.** `matted` nie tworzy prostych krawędzi, bo bierze tylko część maski. Gdy matte
+  sięga brzegu, prosty brzeg maski staje się brzegiem wklejenia (rozmycie 15 px łagodzi ok. 7 px).
+  `owned_by_nearer` nie dokłada ani jednego piksela prostej krawędzi. `cleanup` w grupie nic nie zmienia,
+  a w windzie nie dotyka kolumn cięcia. Pozostałe proste odcinki to krawędzie samych sylwetek z `encode`,
+  głównie na tułowiach.
+- **Przełącznik `rounded_headroom` w `[transform.depth_painting]`, domyślnie `false`.** Pas to podniesiona
+  sylwetka przycięta kopułą (`head_dome`) zamiast kolumn. To elipsa najszersza na górze głowy, szeroka
+  na głowę. Sięga w górę o zapas plus pół głowy, a w dół o pół głowy. Dla płaskiej ramki, np. przy braku
+  głowy, sięga w dół co najmniej o pół szerokości. Boki są łukami, a pod połową głowy pas nic nie dodaje.
+  To nie jest wypełniony prostokąt (`head_area_mask`), nie przycina zapasu na dalszej sylwetce (SHI-171)
+  i nie poszerza maski. Wyłączony daje maski bajt w bajt jak `origin/main` (testy i 27 masek z danych).
+  Włączenie: `BOMBIFIKATOR_TRANSFORM_DEPTH_PAINTING_ROUNDED_HEADROOM=true`.
+- **Liczby na zapisanych maskach** (odcinki prostej krawędzi od 15 px, dołożone przez pas, przed → po):
+  w maskach dalszych osób winda 189 → 53, grupa 180 → 34, kasyno 329 → 31, bar 258 → 44, auto 0 → 0.
+  W strefie własnej głowy kuchnia 384 → 153, parking 253 → 105. Maska kuchni zmienia się o 0,2%,
+  parkingu o 1,4%, reszta do 6,8% (kasyno, osoba 2).
+- **Nie sprawdzone na renderze.** Maski są inne, ale model może dalej rysować hełm do brzegu maski albo
+  ciąć sam w gładkiej masce, jak włosy na parkingu. Przed włączeniem potrzebna ślepa próba na podzie
+  na windzie, grupie i kasynie w obu ziarnach, z parkingiem i kuchnią jako kontrolą.
