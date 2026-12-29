@@ -23,7 +23,7 @@ with patch.dict(sys.modules, {name: MagicMock() for name in (
     import transform.staged_transform as staged
 
 _PROVIDER = ConfigProvider.from_file(Path("config/config.toml"))
-_DEPTH = replace(DepthPaintingConfig.from_config_provider(_PROVIDER), render_pixels=256, feather_pixels=1)
+_DEPTH = replace(DepthPaintingConfig.from_config_provider(_PROVIDER), render_pixels=256, feather_pixels=1, save_debug=False)
 _RENDERING = RenderingConfig.from_config_provider(_PROVIDER)
 _TASK = PaintingTask("photo", 2, "slug", BoundingBox(0, 0, 100, 100), "", "", "person", BoundingBox(30, 0, 70, 30))
 _CANVAS = numpy.full((100, 100, 3), 24, numpy.uint8)

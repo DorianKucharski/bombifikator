@@ -1115,3 +1115,12 @@ Wady, które zostają na następny krok:
 Następna poprawka nie powinna już ruszać pasa zapasu nad głową. Do sprawdzenia zostaje brzeg matte BiRefNet
 i wklejenie między nakładającymi się osobami. Bez zapisanych matte z `depict` nie da się oddzielić prostego
 brzegu matte od kreski modelu, więc najpierw trzeba je zapisywać.
+
+## Diagnostyka cięć w `depict` (SHI-455)
+
+W `<output_dir>/depict_debug/<nazwa zdjęcia bez rozszerzenia>/` każda malowana osoba ma własny zestaw plików.
+W prefiksie `r00_p3` liczba po `r` oznacza kolejność malowania od zera, a po `p` indeks osoby z planu.
+`_window.png` to surowe okno z modelu, a `_matte.png` to kanał alfa BiRefNet w rozmiarze tego okna.
+`_mask.png` pokazuje maskę malowania, a `_kept.png` obszar wybrany do wklejenia przed zmiękczeniem krawędzi.
+Obie maski mają rozmiar zdjęcia. Plik `r00_p3.toml` podaje położenie i wymiary okna na zdjęciu oraz wymiary renderu.
+Zapis można wyłączyć przez `save_debug = false` w `[transform.depth_painting]`.
