@@ -58,11 +58,24 @@ def window_mask(mask: numpy.ndarray, window: InpaintWindow) -> numpy.ndarray:
 
 def pasted_back(canvas: numpy.ndarray, painted: numpy.ndarray, mask: numpy.ndarray, window: InpaintWindow,
                 feather_pixels: int) -> numpy.ndarray:
+    return blended_back(canvas, painted, window, paste_alpha(mask, window, feather_pixels))
+
+
+def paste_alpha(mask: numpy.ndarray, window: InpaintWindow, feather_pixels: int,
+                protected: numpy.ndarray | None = None) -> numpy.ndarray:
     region = window.region
-    restored = cv2.resize(painted, (region.width, region.height), interpolation=cv2.INTER_AREA)
     alpha = cv2.GaussianBlur(_cropped(mask, region).astype(numpy.float32),
                              (_odd(feather_pixels), _odd(feather_pixels)), 0)
-    alpha = numpy.clip(alpha, 0.0, 1.0)[:, :, None]
+    if protected is not None:
+        alpha[_cropped(protected, region)] = 0
+    return numpy.clip(alpha, 0.0, 1.0)
+
+
+def blended_back(canvas: numpy.ndarray, painted: numpy.ndarray, window: InpaintWindow,
+                 opacity: numpy.ndarray) -> numpy.ndarray:
+    region = window.region
+    restored = cv2.resize(painted, (region.width, region.height), interpolation=cv2.INTER_AREA)
+    alpha = opacity[:, :, None]
     blended = _cropped(canvas, region).astype(numpy.float32) * (1.0 - alpha) + restored.astype(numpy.float32) * alpha
     composited = canvas.copy()
     composited[region.top:region.bottom, region.left:region.right] = numpy.clip(blended, 0, 255).astype(numpy.uint8)

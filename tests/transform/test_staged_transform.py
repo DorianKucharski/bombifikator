@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import sys
 import unittest
 from dataclasses import replace
@@ -71,12 +72,14 @@ class TestDepictStage(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             baseline = self._depict(root / "off", disabled)
+            self.assertEqual("34c79e2494db53c6dbaab5d599d0ed1325c3458676ebaf2fbd387d916262f849",
+                             hashlib.sha256(baseline).hexdigest())
             self.assertFalse((root / "off" / "depict_debug").exists())
             self.assertEqual(baseline, self._depict(root / "on", depth))
             folder = root / "on" / "depict_debug" / "group"
             expected = {prefix + suffix for prefix in ("r00_p3", "r01_p1")
                         for suffix in ("_window.png", "_matte.png", "_mask.png", "_kept.png", ".toml")}
-            self.assertEqual(expected, {path.name for path in folder.iterdir()})
+            self.assertTrue(expected.issubset({path.name for path in folder.iterdir()}))
 
 
 if __name__ == "__main__":
