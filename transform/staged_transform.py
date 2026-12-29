@@ -22,6 +22,7 @@ from transform.character_prompt import (build_character_prompt, build_depth_prom
                                         CloseUpRule, depth_framing, shows_whole_figure, touches_bottom)
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
 from transform.close_up import CloseUpZoom
+from transform.depict_debug import write_depict_debug
 from transform.depth_occlusion import nearer_than_person
 from transform.depth_painting import (DEPTH_NEGATIVE_PROMPT, control_image, found_head, head_region, matted,
                                       owned_by_nearer, paint_mask, softened_within)
@@ -612,7 +613,10 @@ def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, clear
         LOGGER.info("painting with depth: photo=%s person=%d slug=%s window=%dx%d", task.photo_stem,
                     task.person_index, task.slug, window.render_width, window.render_height)
         painted = _painted_window(painter, task, encoded, canvas, mask, window, control, rendering, depth)
-        kept = matted(mask, remover.cut_out(painted)[:, :, 3], window, depth.min_matte_coverage)
+        matte = remover.cut_out(painted)[:, :, 3]
+        kept = matted(mask, matte, window, depth.min_matte_coverage)
+        if depth.save_debug:
+            write_depict_debug(output_dir, task, rank, window, painted, matte, mask, kept)
         LOGGER.info("leftover dropped: photo=%s person=%d fraction=%.2f", task.photo_stem, task.person_index,
                     1.0 - kept.sum() / max(1, int((mask > 0).sum())))
         canvas = pasted_back(canvas, painted, kept.astype(numpy.float32), window, depth.feather_pixels)
