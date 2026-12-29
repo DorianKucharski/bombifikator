@@ -11,13 +11,13 @@ from PIL import Image
 
 from reference_builder.torch_device import resolve_device
 from sharedkernel.logger import get_logger
+from transform.latent_lock import editable_patches
 from transform.render_size import render_size
 from transform.transform_config import DepthPaintingConfig, RenderingConfig, TrainedCharacter
 
 LOGGER = get_logger("transform.qwen_painter")
 
 _AI_TOOLKIT_LORA_PREFIX = "diffusion_model"
-_LATENT_PATCH = 16
 
 
 def _to_bgr(image: Image.Image) -> numpy.ndarray:
@@ -249,11 +249,12 @@ class QwenDepthPainter:
         return self._pipeline._pack_latents(normalised, 1, vae.config.z_dim, normalised.shape[3],
                                             normalised.shape[4])
 
-    def _latent_mask(self, mask: numpy.ndarray, like: torch.Tensor) -> torch.Tensor:
-        height, width = mask.shape[:2]
-        shrunk = cv2.resize(mask.astype(numpy.float32), (width // _LATENT_PATCH, height // _LATENT_PATCH),
-                            interpolation=cv2.INTER_AREA)
-        return torch.from_numpy((shrunk > 0).astype(numpy.float32)).reshape(1, -1, 1).to(like)
+    @staticmethod
+    def _latent_mask(mask: numpy.ndarray, like: torch.Tensor, locked: numpy.ndarray | None = None) -> torch.Tensor:
+        editable = editable_patches(mask)
+        if locked is not None:
+            editable &= ~locked
+        return torch.from_numpy(editable.astype(numpy.float32)).reshape(1, -1, 1).to(like)
 
     def _refinement_start(self, original: torch.Tensor, noise: torch.Tensor,
                           strength: float) -> tuple[torch.Tensor, list[float]]:
@@ -269,7 +270,8 @@ class QwenDepthPainter:
         return scheduler.scale_noise(original, scheduler.timesteps[:1], noise), sigmas
 
     def paint(self, positive: EncodedPrompt, negative: EncodedPrompt, scene: numpy.ndarray, mask: numpy.ndarray,
-              control: numpy.ndarray, conditioning_scale: float, seed: int, strength: float = 1.0) -> numpy.ndarray:
+              control: numpy.ndarray, conditioning_scale: float, seed: int, strength: float = 1.0,
+              locked: numpy.ndarray | None = None) -> numpy.ndarray:
         if not 0 <= strength <= 1:
             raise ValueError(f"strength must be in [0, 1], got {strength}")
         if strength == 0:
@@ -278,7 +280,7 @@ class QwenDepthPainter:
         original = self._packed_latents(scene)
         generator = torch.Generator(device=self._device).manual_seed(seed)
         noise = torch.randn(original.shape, generator=generator, device=self._device, dtype=original.dtype)
-        painted_area = self._latent_mask(mask, original)
+        painted_area = self._latent_mask(mask, original, locked)
         if strength < 1:
             latents, sigmas = self._refinement_start(original, noise, strength)
         else:

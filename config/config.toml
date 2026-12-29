@@ -164,6 +164,7 @@ occlusion_depth_margin = 0.1
 occlusion_opening_ratio = 0.01
 
 [transform.depth_painting]
+paint_order = "farthest_first"
 save_debug = true
 controlnet_id = "InstantX/Qwen-Image-ControlNet-Union"
 render_pixels = 1328

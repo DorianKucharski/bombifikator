@@ -219,8 +219,11 @@ class DepthPaintingConfig:
     residue_max_fraction: float = 0.4
     residue_grow_pixels: int = 9
     save_debug: bool = True
+    paint_order: str = "farthest_first"
 
     def __post_init__(self) -> None:
+        if self.paint_order not in ("farthest_first", "nearest_first"):
+            raise ValueError(f"Unknown paint_order: {self.paint_order}")
         if self.residue_window_pixels < 3 or self.residue_window_pixels % 2 == 0:
             raise ValueError(f"residue_window_pixels must be odd and at least 3, got {self.residue_window_pixels}")
         if not 0 < self.residue_max_fraction <= 1:
@@ -261,6 +264,7 @@ class DepthPaintingConfig:
                 head_area_mask=config_provider.get_bool("transform.depth_painting.head_area_mask", cls.head_area_mask),
                 rounded_headroom=config_provider.get_bool("transform.depth_painting.rounded_headroom",
                                                           cls.rounded_headroom),
+                paint_order=config_provider.get_str("transform.depth_painting.paint_order", cls.paint_order),
                 save_debug=config_provider.get_bool("transform.depth_painting.save_debug", cls.save_debug),
                 second_clear=config_provider.get_bool("transform.depth_painting.second_clear", cls.second_clear),
                 residue_window_pixels=config_provider.get_int(
