@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+from dataclasses import dataclass
 
 import cv2
 import numpy
@@ -93,6 +94,19 @@ def softened_within(disparity: numpy.ndarray, region: BoundingBox) -> numpy.ndar
 
 
 def matted(mask: numpy.ndarray, matte: numpy.ndarray, window: InpaintWindow, min_coverage: float) -> numpy.ndarray:
+    return matte_selection(mask, matte, window, min_coverage).kept
+
+
+@dataclass(frozen=True)
+class MatteSelection:
+    kept: numpy.ndarray
+    foreground: numpy.ndarray
+    coverage: float
+    fallback: bool
+
+
+def matte_selection(mask: numpy.ndarray, matte: numpy.ndarray, window: InpaintWindow,
+                    min_coverage: float) -> MatteSelection:
     region = window.region
     painted = mask > 0
     placed = numpy.zeros_like(painted)
@@ -100,9 +114,9 @@ def matted(mask: numpy.ndarray, matte: numpy.ndarray, window: InpaintWindow, min
             matte, (region.width, region.height), interpolation=cv2.INTER_LINEAR) > _MATTE_THRESHOLD
     kept = painted & placed
     within = painted[region.top:region.bottom, region.left:region.right].sum()
-    if kept.sum() < min_coverage * within:
-        return painted
-    return kept
+    accepted = int(kept.sum())
+    fallback = bool(accepted < min_coverage * within)
+    return MatteSelection(painted if fallback else kept, kept, accepted / max(1, int(within)), fallback)
 
 
 def control_image(disparity: numpy.ndarray, window: InpaintWindow) -> numpy.ndarray:

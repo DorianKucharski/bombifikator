@@ -1124,3 +1124,16 @@ W prefiksie `r00_p3` liczba po `r` oznacza kolejność malowania od zera, a po `
 `_mask.png` pokazuje maskę malowania, a `_kept.png` obszar wybrany do wklejenia przed zmiękczeniem krawędzi.
 Obie maski mają rozmiar zdjęcia. Plik `r00_p3.toml` podaje położenie i wymiary okna na zdjęciu oraz wymiary renderu.
 Zapis można wyłączyć przez `save_debug = false` w `[transform.depth_painting]`.
+
+## Kolejność malowania w `depict` (SHI-468)
+
+Domyślnie `paint_order = "farthest_first"` w `[transform.depth_painting]`. Ustawienie `"nearest_first"`
+włącza eksperyment, którego jeszcze nie sprawdziliśmy na podzie. Najpierw malujemy najbliższą osobę.
+Przy kolejnych osobach chronimy piksele wycięte przez BiRefNet, nawet gdy z powodu słabego pokrycia
+wkleiliśmy całą maskę. Wspólne piksele sylwetek nadal przypadają bliższej osobie.
+
+Przy `save_debug = true` w `<output_dir>/depict_debug/<nazwa zdjęcia bez rozszerzenia>/` plik `order.toml`
+podaje kolejność i pary nakładających się masek. Dla każdej osoby `_protection.toml` zawiera pomiary
+i informację o pominięciu. Obok leżą maski przed i po odjęciu chronionych pikseli, obszar chroniony,
+siatki blokad i pól mieszanych dla kolejnych przebiegów oraz alfa po rozmyciu w rozmiarze wycinka zdjęcia
+(`_alpha.npy`).

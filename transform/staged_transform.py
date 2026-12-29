@@ -22,10 +22,11 @@ from transform.character_prompt import (build_character_prompt, build_depth_prom
                                         CloseUpRule, depth_framing, shows_whole_figure, touches_bottom)
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
 from transform.close_up import CloseUpZoom
-from transform.depict_debug import write_depict_debug
+from transform.depict_debug import write_depict_debug, write_order, write_protection
 from transform.depth_occlusion import nearer_than_person
-from transform.depth_painting import (DEPTH_NEGATIVE_PROMPT, control_image, found_head, head_region, matted,
+from transform.depth_painting import (DEPTH_NEGATIVE_PROMPT, control_image, found_head, head_region, matte_selection,
                                       owned_by_nearer, paint_mask, softened_within)
+from transform.latent_lock import LatentLock
 from transform.lama_inpainter import LamaInpainter
 from transform.patch_cleanup import cleaned
 from transform.painting_plan import PaintingTask, read_plan, write_plan
@@ -40,7 +41,8 @@ from transform.person_models import PersonInstance
 from transform.background_fill import FILL_NEGATIVE_PROMPT, FILL_PROMPT, hole_to_fill, refilled, with_residue_relaid
 from transform.qwen_painter import (EncodedPrompt, QwenBackgroundFiller, QwenDepthPainter, QwenEmbeddedPainter,
                                     QwenPromptEncoder, QwenScenePainter)
-from transform.scene_inpainting import InpaintWindow, grown_around, inpaint_window, pasted_back, window_image, window_mask
+from transform.scene_inpainting import (InpaintWindow, blended_back, grown_around, inpaint_window, paste_alpha,
+                                         pasted_back, window_image, window_mask)
 from transform.second_clear import cleared_again, flat_grey_residue, worth_clearing_again
 from transform.transform_config import (CharacterLoraConfig, CleanupConfig, DepthPaintingConfig, DescriptionConfig,
                                         MatchingConfig, RenderingConfig, SegmentationConfig, TransformPaths)
@@ -540,22 +542,31 @@ def close_up_rule(rendering: RenderingConfig, depth: DepthPaintingConfig) -> Clo
 
 def _painted_window(painter: QwenDepthPainter, task: PaintingTask, encoded: dict[str, EncodedPrompt],
                     canvas: numpy.ndarray, mask: numpy.ndarray, window: InpaintWindow, control: numpy.ndarray,
-                    rendering: RenderingConfig, depth: DepthPaintingConfig) -> numpy.ndarray:
+                    rendering: RenderingConfig, depth: DepthPaintingConfig,
+                    protected: numpy.ndarray) -> tuple[numpy.ndarray, tuple[LatentLock, ...]]:
     close_up = close_up_rule(rendering, depth).applies(task.box, task.head, canvas.shape)
     scale = depth.close_up_conditioning_scale if close_up else depth.conditioning_scale
     seed = rendering.seed + task.person_index
     positive, negative = encoded[task.depth_prompt], encoded[DEPTH_NEGATIVE_PROMPT]
     scene, area = window_image(canvas, window), window_mask(mask, window)
+    lock = LatentLock.projected(protected, window, area)
+    options = {"locked": lock.locked} if depth.paint_order == "nearest_first" else {}
     if not (close_up and depth.two_pass_close_up):
-        return painter.paint(positive, negative, scene, area, control, scale, seed)
+        return painter.paint(positive, negative, scene, area, control, scale, seed, **options), (lock,)
 
     head = found_head(task.box, task.head, depth)
     zoom = CloseUpZoom.for_head(window, head.height, depth.target_head_ratio)
-    first = painter.paint(positive, negative, zoom.scene(canvas), zoom.mask(mask), zoom.control(control), scale, seed)
+    zoom_area = zoom.mask(mask)
+    zoom_lock = LatentLock.projected(protected, window, zoom_area, zoom.scale)
+    zoom_options = {"locked": zoom_lock.locked} if options else {}
+    first = painter.paint(positive, negative, zoom.scene(canvas), zoom_area, zoom.control(control), scale, seed,
+                          **zoom_options)
     enlarged = numpy.where(area[:, :, None] > 0, zoom.enlarged(first), scene)
     if depth.refine_strength == 0:
-        return enlarged
-    return painter.paint(positive, negative, enlarged, area, control, scale, seed, strength=depth.refine_strength)
+        return enlarged, (zoom_lock,)
+    refined = painter.paint(positive, negative, enlarged, area, control, scale, seed,
+                            strength=depth.refine_strength, **options)
+    return refined, (zoom_lock, lock)
 
 
 def _cleared_photo(inpainter: LamaInpainter, photo: numpy.ndarray, tasks: tuple[PaintingTask, ...],
@@ -593,33 +604,65 @@ def _clear_people(photos: dict[str, Path], tasks_by_photo: dict[str, list[Painti
     _released()
 
 
+def _painting_sequence(tasks: tuple[PaintingTask, ...], disparity: numpy.ndarray, output_dir: Path,
+                       depth: DepthPaintingConfig) -> tuple[tuple[PaintingTask, numpy.ndarray], ...]:
+    silhouettes = {task.person_index: _silhouette(output_dir, task, disparity.shape[:2]) for task in tasks}
+    ordered = _farthest_tasks_first(tasks, disparity, silhouettes)
+    owned = owned_by_nearer(tuple(silhouettes[task.person_index] for task in ordered))
+    nearest_first = depth.paint_order == "nearest_first"
+    pairs = tuple(zip(ordered, owned, strict=True))
+    sequence = pairs[::-1] if nearest_first else pairs
+    return tuple((task, paint_mask(silhouette, task.box, found_head(task.box, task.head, depth), depth))
+                 for task, silhouette in sequence)
+
+
 def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, cleared: numpy.ndarray,
                     disparity: numpy.ndarray, tasks: tuple[PaintingTask, ...], encoded: dict[str, EncodedPrompt],
                     output_dir: Path, rendering: RenderingConfig, depth: DepthPaintingConfig,
                     cleanup: CleanupConfig) -> numpy.ndarray:
     photo_shape = cleared.shape
-    silhouettes = {task.person_index: _silhouette(output_dir, task, photo_shape[:2]) for task in tasks}
-    ordered = _farthest_tasks_first(tasks, disparity, silhouettes)
-    owned = owned_by_nearer(tuple(silhouettes[task.person_index] for task in ordered))
+    sequence = _painting_sequence(tasks, disparity, output_dir, depth)
+    nearest_first = depth.paint_order == "nearest_first"
+    if depth.save_debug and sequence:
+        write_order(output_dir, tasks[0].photo_stem, depth.paint_order,
+                    {task.person_index: mask for task, mask in sequence})
     union = numpy.zeros(photo_shape[:2], dtype=bool)
+    protected = numpy.zeros_like(union)
     canvas = cleared
-    for rank, task in enumerate(ordered):
-        mask = paint_mask(owned[rank], task.box, found_head(task.box, task.head, depth), depth)
-        union |= mask > 0
+    for rank, (task, original) in enumerate(sequence):
+        union |= original > 0
+        mask = original & ~protected
+        head = found_head(task.box, task.head, depth)
         window = inpaint_window(task.box, canvas.shape, depth.context_ratio, depth.render_pixels)
+        region = window.region
+        if nearest_first and not mask[region.top:region.bottom, region.left:region.right].any():
+            LOGGER.info("empty mask skipped: photo=%s person=%s", task.photo_stem, task.person_index)
+            if depth.save_debug:
+                write_protection(output_dir, task, rank, head, original, mask, protected)
+            continue
         control = control_image(softened_within(disparity, head_region(task.box, task.head, photo_shape, depth)),
                                 window)
         painter.use(task.slug)
         LOGGER.info("painting with depth: photo=%s person=%d slug=%s window=%dx%d", task.photo_stem,
                     task.person_index, task.slug, window.render_width, window.render_height)
-        painted = _painted_window(painter, task, encoded, canvas, mask, window, control, rendering, depth)
+        painted, locks = _painted_window(painter, task, encoded, canvas, mask, window, control, rendering,
+                                         depth, protected)
         matte = remover.cut_out(painted)[:, :, 3]
-        kept = matted(mask, matte, window, depth.min_matte_coverage)
+        selection = matte_selection(mask, matte, window, depth.min_matte_coverage)
+        if selection.fallback:
+            LOGGER.warning("matte fallback: photo=%s person=%s coverage=%s", task.photo_stem,
+                           task.person_index, selection.coverage)
+        alpha = paste_alpha(selection.kept, window, depth.feather_pixels, protected)
+        result = blended_back(canvas, painted, window, alpha)
+        changed = int(numpy.count_nonzero(numpy.any(canvas[protected] != result[protected], axis=1)))
         if depth.save_debug:
-            write_depict_debug(output_dir, task, rank, window, painted, matte, mask, kept)
-        LOGGER.info("leftover dropped: photo=%s person=%d fraction=%.2f", task.photo_stem, task.person_index,
-                    1.0 - kept.sum() / max(1, int((mask > 0).sum())))
-        canvas = pasted_back(canvas, painted, kept.astype(numpy.float32), window, depth.feather_pixels)
+            write_depict_debug(output_dir, task, rank, window, painted, matte, mask, selection.kept)
+            write_protection(output_dir, task, rank, head, original, mask, protected, locks, alpha, selection, changed)
+        if changed:
+            raise RuntimeError(f"{task.photo_stem} p{task.person_index} changed {changed} protected pixels")
+        if nearest_first:
+            protected |= selection.foreground
+        canvas = result
         torch.cuda.empty_cache()
     if not cleanup.during_depict:
         return canvas
