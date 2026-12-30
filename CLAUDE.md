@@ -21,6 +21,10 @@ Plan całości: `PLAN.md` (zatwierdzony 2026-08-16, na końcu sekcja ze stanem r
 
 Najlepszy wynik w `data/output/matte_v1/depicted` (pasek `matte_compare`: oryginał | `depth_v4en` | `matte_v1`).
 
+- **Malowanie od najbliższej osoby (`nearest_first`, 2026-12-30, SHI-468, SHI-469, SHI-470) odpadło
+  po próbie na podzie.** Cięcie zostało. Na żadnym z 7 zdjęć żadne z dwóch ziaren nie dało wyniku
+  do pokazania. Domyślnie dalej malujemy od najdalszej osoby (`farthest_first`). Szczegóły na końcu pliku.
+
 - **Skąd proste cięcia głów (2026-12-28, SHI-320), przełącznik `rounded_headroom` sprawdzony na podzie
   (SHI-322, SHI-323) i odrzucony, zostaje domyślnie wyłączony.** Wygrywa 6 par, przegrywa 5, remisuje 3.
   Na windzie nie wygrywa w żadnym ziarnie, w kasynie na 7 i na parkingu w obu ziarnach przegrywa, a cięcie
@@ -119,7 +123,7 @@ oryginał | `depth_v2` | wariant) i `cleared_v3/debug_*.jpg` (maska zielona, syl
 - **Sędzia odpadł.** Qwen2.5-VL z wag text encodera Qwen-Image (`judge_probe.py`, P(Yes) na pytanie
   o czystość postaci) dawał 0,05-0,5 bez związku z jakością, kuchnię z cieniem ocenił wyżej niż czystą.
   Wybieranie najlepszego z kilku ziaren tym sędzią nie ma sensu.
-- **Szersza maska (0,04) nie pomaga**, poza ręką selfie w aucie psuje grupę i bar.
+- <a name="szersza-maska"></a>**Szersza maska (0,04) nie pomaga**, poza ręką selfie w aucie psuje grupę i bar.
 - **Co zostaje.** Pionowe cięcia, gdzie bliższa osoba zasłania dalszą postać (winda, góra), w kasynie
   Bomba za Sułtanem w kawałkach, wynik dalej mocno zależy od ziarna.
 - **Warianty na `depth_v4en`, żaden nie wygrał** (paski: `variants_compare`, `layered_compare`,
@@ -131,7 +135,7 @@ oryginał | `depth_v2` | wariant) i `cleared_v3/debug_*.jpg` (maska zielona, syl
 - **Skąd cięcia** (`mask_overlay`, kontury masek w kolejności malowania): maska bliższej osoby jest większa
   od postaci, którą model w niej rysuje, a resztę maski LoRA wypełnia płaską mazią (szara plama po plecaku
   w windzie, zielona łata nad turbanem w kasynie) albo ucina nią dalszą postać.
-- **Malowanie warstwami odpadło** (`layered_probe.py`, `layered_v1`): każda postać osobno na wyczyszczonym
+- <a name="osobne-warstwy"></a>**Malowanie warstwami odpadło** (`layered_probe.py`, `layered_v1`): każda postać osobno na wyczyszczonym
   zdjęciu, dalsze z maską sięgającą pod bliższe osoby, wycięcie `rembg` i składanie od najdalszej. Cięć
   w windzie mniej, ale `rembg` zostawia maź jako część postaci, a Sułtan w barze wyszedł gorzej.
 
@@ -1128,7 +1132,7 @@ Zapis można wyłączyć przez `save_debug = false` w `[transform.depth_painting
 ## Kolejność malowania w `depict` (SHI-468)
 
 Domyślnie `paint_order = "farthest_first"` w `[transform.depth_painting]`. Ustawienie `"nearest_first"`
-włącza eksperyment, którego jeszcze nie sprawdziliśmy na podzie. Najpierw malujemy najbliższą osobę.
+włącza wariant odrzucony po próbie na podzie. Najpierw malujemy najbliższą osobę.
 Przy kolejnych osobach chronimy piksele wycięte przez BiRefNet, nawet gdy z powodu słabego pokrycia
 wkleiliśmy całą maskę. Wspólne piksele sylwetek nadal przypadają bliższej osobie.
 
@@ -1137,3 +1141,75 @@ podaje kolejność i pary nakładających się masek. Dla każdej osoby `_protec
 i informację o pominięciu. Obok leżą maski przed i po odjęciu chronionych pikseli, obszar chroniony,
 siatki blokad i pól mieszanych dla kolejnych przebiegów oraz alfa po rozmyciu w rozmiarze wycinka zdjęcia
 (`_alpha.npy`).
+
+## Wynik próby nearest_first, 2026-12-30 (SHI-469, SHI-470)
+
+**Odrzuciliśmy `nearest_first`.** Do pokazania było 0 z 7 zdjęć. W ślepej ocenie wariant wygrał 2 pary,
+przegrał 10 i zremisował 2. Zostaje `paint_order = "farthest_first"`. Nie powtarzamy płatnej próby.
+
+**Reguła ustalona przed próbą (SHI-454).** Do pokazania miało się nadawać co najmniej 5 z 7 zdjęć.
+Wystarczyło jedno ziarno na zdjęcie. Kuchnia, grupa i parking musiały nadawać się do pokazania
+i co najmniej zremisować z wersjami wybranymi przed próbą. Dla każdego dodatkowego zdjęcia trzeba było wskazać,
+która wada znikła. Wszystkie zaplanowane postacie musiały być rozpoznawalne i naturalnie się zasłaniać.
+Widoczny szew, płaska łata albo brak osoby wykluczały zdjęcie. Samo skrócenie cięcia nie wystarczało.
+
+**Przebieg.** RunPod `2k0swmgvqgwdwy`, A100 SXM 80 GB, od 23:26 UTC 29 grudnia do ok. 00:41:55 UTC
+30 grudnia. Po 75 min 55 s usunęliśmy pod. Koszt z czasu pracy i stawki 2,2178 USD/h to ok. 2,81 USD
+z limitu 4 USD (100 min). Kod z `4c31e9e`, plan, maski, głębia i prompty z `data/output/overlap_new_s42/`.
+Na podzie zapisaliśmy diagnostykę bez czyszczenia w trakcie malowania. Potem na CPU wykonaliśmy
+`transform cleanup` z domyślnymi ustawieniami.
+
+- `nearest_first` na 7 zdjęciach, po 27 osób na ziarno. Ziarno 42 zajęło 24 min 38 s, a 7 zajęło 24 min 41 s.
+- `farthest_first` na tym samym podzie, ziarno 42, winda, kasyno, grupa i kuchnia. Razem 16 osób w 14 min 1 s.
+
+**Ślepa ocena.** Przy oryginale były dwie wersje w losowej kolejności. Najpierw ocena każdej z osobna
+w pełnym rozmiarze, potem wybór lepszej. Klucz otworzyliśmy po zapisaniu wszystkich 14 ocen.
+Dla kuchni i parkingu punktem odniesienia było `cleanup_v2/s7`, dla grupy `rounded_probe/cleaned_s7`.
+**Żadna z tych trzech wersji nie przeszła surowej oceny w pełnym rozmiarze.** Na pozostałych zdjęciach
+porównywaliśmy z `cleanup_v2` na tym samym ziarnie. Tabela podaje wynik `nearest_first`.
+
+| Zdjęcie | Ziarno | Wynik | Powód |
+|---|---:|---|---|
+| Winda | 42 | Przegrana | W obu wersjach pękają górne hełmy. W nowej dochodzi grafitowa łata wokół najniższej głowy. |
+| Winda | 7 | Przegrana | W obu zostaje zielona łata. W nowej z tylnego żołnierza zostają paski. |
+| Grupa | 42 | Przegrana | Pionowe cięcie przez hełm uśmiechniętego żołnierza. W starej wersji tylny hełm jest spłaszczony. |
+| Grupa | 7 | Przegrana | Obie spłaszczają tylny hełm. W nowej znikają stopy Sułtana i rozpada się mundur po prawej. |
+| Kasyno | 42 | Przegrana | Znika osoba za Sułtanem. W starej wersji zostaje choć kawałek brody. |
+| Kasyno | 7 | Przegrana | Obie tną twarz Torpedy. W nowej dochodzą biała obwódka i czarne plamy wokół oczu. |
+| Parking | 42 | Przegrana | Przez uchwyt walizki w obu widać prawdziwe spodnie. Nowa tnie też włosy i oko. |
+| Parking | 7 | Remis | W obu widać nogawkę ze zdjęcia i uciętą żółtą goleń. |
+| Kuchnia | 42 | Przegrana | Stara ucina prawy brzeg hełmu. Nowa przecina wizjer z lewej i gubi kontur łokcia. |
+| Kuchnia | 7 | Remis | W obu dłoń trzyma przedmiot, ale pionowe cięcie urywa prawy kontur hełmu. |
+| Bar | 42 | Przegrana | Zostaje prawdziwe przedramię, oczy są zniekształcone. W starej jest wcięcie w hełmie pochylonego gracza. |
+| Bar | 7 | Wygrana | W starej pochylony gracz prawie znika. W nowej zostają osobne kawałki twarzy. |
+| Auto | 42 | Wygrana | Torpeda w obu jest bez głowy. Nowa zachowuje oba zielone oczy, ale przecina usta z przodu. |
+| Auto | 7 | Przegrana | W obu znika tylna głowa. Nowa dodaje zielony panel i drugi klejnot. |
+
+**Co wiemy po tej próbie**
+
+- W 70 krokach zmieniło się 0 chronionych pikseli RGB. Nikogo nie pominięto z powodu pustej maski.
+  Na ziarnach 42 i 7 ochrona zmniejszyła po 14 masek. Ubyło odpowiednio 136 228 i 129 948 pikseli,
+  w tym 23 502 i 16 616 w prostokątach głów. W kasynie u osoby 2 ubyło tam 19 032 ze 180 683 pikseli
+  (10,5%) na 42 i 12 105 na 7. Pól mieszanych na siatce latentów było 986 i 975. Przy `farthest_first`
+  nie było pól mieszanych ani ubytku maski.
+- W kasynie BiRefNet wyciął za mało i do wklejenia poszła cała maska osoby 3 na obu ziarnach
+  (pokrycie 0% i 0,7%). Przy `farthest_first` stało się to u osób 2 i 3 (5,2% i 0%).
+- W kuchni na ziarnie 42 porównaliśmy obie kolejności na tym samym podzie. Plan i maski były zgodne.
+  W `cleared/` różniło się 0,95% pikseli, najwyżej o 1 na kanał, łącznie o 3. W wyniku przed i po
+  czyszczeniu średnia różnica bezwzględna wyniosła 0,4055 (PSNR 38,74 dB). Różniło się 15,8% pikseli,
+  w 0,65% suma różnic bezwzględnych RGB przekroczyła 30. Poza oknem nie było różnic. Przyczyny nie znamy.
+- Dorian obejrzał dwie osoby malowane jako pierwsze na ziarnie 42 w
+  `data/output/nearest_probe/nearest_first_s42/depict_debug/` (kasyno `r00_p0`, winda `r00_p1`).
+  Na tym etapie nic nie jest jeszcze chronione i nikt nie zdążył zamalować postaci. W obu przypadkach
+  cięcie widać już w `_window.png`, surowym obrazie z modelu. Biegnie po brzegu maski malowania.
+  W kasynie turban i lewe oko kończą się na lewym brzegu maski głowy.
+  W windzie góra hełmu urywa się na łuku maski. Według Doriana można tu wykluczyć wpływ matte,
+  wklejania i kolejności malowania.
+- **Hipoteza po obejrzeniu dwóch osób.** Postać może potrzebować szerszej głowy niż człowiek na zdjęciu,
+  a model nie maluje poza maską. Nie mierzyliśmy, ile cięć widać już w oknie modelu, a ile pokrywa się
+  z brzegiem matte. [Szerszą maskę (0,04)](#szersza-maska) i [osobne warstwy (`layered_v1`)](#osobne-warstwy)
+  już sprawdziliśmy i odrzuciliśmy. Ta obserwacja nie uzasadnia kolejnej próby.
+
+Prywatne pliki są w `data/output/nearest_probe/`. Katalogi `nearest_first_s42/`, `nearest_first_s7/`
+i `farthest_first_s42/` zawierają wyniki i `depict_debug/`. Wersje po czyszczeniu mają przedrostek
+`cleaned_`. Paski do oceny są w `blind/`, klucz w `key/key.toml`, a pomiary w `repro/post_report.json`.
