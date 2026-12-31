@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.View
@@ -17,6 +18,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.window.OnBackInvokedDispatcher
 
 class MainActivity : Activity() {
     private val site: Uri = Uri.parse(BuildConfig.SITE_URL)
@@ -56,6 +58,7 @@ class MainActivity : Activity() {
                 insets
             }
         })
+        listenToBackGestures()
         rememberSharedPhoto(intent)
         openSite()
     }
@@ -72,10 +75,9 @@ class MainActivity : Activity() {
         CookieManager.getInstance().flush()
     }
 
+    @SuppressLint("GestureBackNavigation")
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (page.canGoBack()) page.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
-    }
+    override fun onBackPressed() = goBack()
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -88,6 +90,15 @@ class MainActivity : Activity() {
         cameraPhoto = null
         chosenPhoto?.onReceiveValue(if (isAccepted && photo != null) arrayOf(photo) else null)
         chosenPhoto = null
+    }
+
+    private fun listenToBackGestures() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::goBack)
+    }
+
+    private fun goBack() {
+        if (page.canGoBack()) page.goBack() else finish()
     }
 
     private fun openSite() {
