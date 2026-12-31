@@ -89,13 +89,14 @@ class PhotoPod:
     @modal.enter()
     def load(self) -> None:
         from service.photo_library import PhotoLibrary
-        from service.photo_transformer import PhotoTransformer, TransformSettings
+        from service.photo_transformer import PhotoTransformer, warm_models
         from service.pod_state import PodPhase
+        from service.transform_settings import TransformSettings
         from sharedkernel.config_provider import ConfigProvider
 
         self._library = PhotoLibrary(Path(_PHOTOS_ROOT))
         settings = TransformSettings.from_config_provider(ConfigProvider.from_file(Path("config/config.toml")))
-        warm = settings.warm_models(lambda step, steps: self._report(PodPhase.LOADING, step, steps))
+        warm = warm_models(settings, lambda step, steps: self._report(PodPhase.LOADING, step, steps))
         self._transformer = PhotoTransformer(settings, warm)
         self._report(PodPhase.READY)
 
