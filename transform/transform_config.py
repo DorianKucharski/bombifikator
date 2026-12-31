@@ -376,6 +376,7 @@ class EditPaintingConfig:
     references_dir: Path
     references: dict[str, Path]
     use_character_loras: bool = False
+    use_cleared_input: bool = False
 
     def __post_init__(self) -> None:
         if "{subject}" not in self.instruction:
@@ -396,6 +397,8 @@ class EditPaintingConfig:
                 negative_prompt=config_provider.get_str("transform.edit_painting.negative_prompt"),
                 use_character_loras=config_provider.get_bool("transform.edit_painting.use_character_loras",
                                                              cls.use_character_loras),
+                use_cleared_input=config_provider.get_bool("transform.edit_painting.use_cleared_input",
+                                                          cls.use_cleared_input),
                 references_dir=config_provider.get_path("transform.edit_painting.references_dir"),
                 references=_reference_paths(config_provider.get("transform.edit_painting.references", {})),
         )

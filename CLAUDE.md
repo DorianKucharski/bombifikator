@@ -1343,3 +1343,40 @@ Mamy tylko końcowe zdjęcia. Nie widać, co nadpisała kolejna postać.
   metodami zmienia się też model. Szacujemy szansę usunięcia głównej wady na 2 z 7 zdjęć (grupa i bar,
   gdzie zostały twarze i ubrania). W windzie, aucie i kuchni zostają jeszcze plamy lub prześwity,
   w kasynie zlane sylwetki. Nawet z udanym parkingiem nie liczymy na 5 z 7 do pokazania.
+
+## Próba edycji po usunięciu ludzi przez LaMa (SHI-766)
+
+W `[transform.edit_painting]` opcja `use_cleared_input = false` zostawia oryginał na wejściu.
+Po włączeniu zaczynamy od zdjęcia z `cleared/`. Każda kolejna osoba widzi już namalowane postacie.
+Maski, kolejność i prompty zostają te same. Bez człowieka w oknie model może zgubić jego pozę.
+
+Na obu ziarnach sprawdzamy przede wszystkim grupę i bar (czy znikają twarze i ubrania).
+W windzie i aucie szukamy resztek osób w okularach, w kuchni dłoni na rurze. Plamy i prześwity
+mogą zostać, podobnie jak zlane postacie w kasynie. Na parkingu sprawdzamy, czy nadal nie widać
+nogawki pod uchwytem walizki. To przewidywania przed próbą.
+
+27 osób × 2 ziarna (42 i 7) × ok. 124 s daje ok. 112 min samych edycji. W SHI-751 pod pracował
+ok. 123 min, czyli 4,55 USD przy 2,2178 USD/h za A100 z dyskiem. Na świeżym podzie trzeba doliczyć
+czas pobierania modelu (ok. 57,7 GB) po tej samej stawce. Limit `--minutes 150` daje zapas na
+wahania czasu edycji. Obejmuje oba ziarna, nie obejmuje przygotowania poda i nie wyłącza go.
+
+Po zgodzie na koszt w osobnym zadaniu, lokalnie w WSL na świeżym podzie z aliasem `runpod` wykonaj
+poniższe polecenia. Po pobraniu wyników wyłącz pod przed oceną.
+
+```bash
+export POD=runpod
+bash scripts/sync_pod.sh
+bash scripts/sync_edit_references.sh
+src=data/output/overlap_new_s42
+ssh "$POD" 'mkdir -p /root/bombifikator/data/input_encoded'
+rsync -rlt "$src"/{plan.toml,masks,depth} "$POD:/root/bombifikator/data/input_encoded/"
+ssh "$POD" 'cd /root/bombifikator && DIFFUSERS_VERSION=0.37.0 BASE_MODEL_ID= EDIT_MODEL_ID=Qwen/Qwen-Image-Edit-2511 bash scripts/bootstrap_pod.sh'
+ssh "$POD" 'cd /root/bombifikator && HF_HOME=/root/hf BOMBIFIKATOR_TRANSFORM_EDIT_PAINTING_USE_CLEARED_INPUT=true .venv/bin/python -m scripts.run_edit_probe data/input_encoded --minutes 150'
+out=data/output/edit_probe/cleared_input
+mkdir -p "$out"
+rsync -rlt --exclude depth "$POD:/root/bombifikator/$out/" "$out/"
+BOMBIFIKATOR_TRANSFORM_EDIT_PAINTING_USE_CLEARED_INPUT=true .venv/bin/python -m scripts.edit_strips "$src" --baseline data/output/cleanup_v2 --shuffle-seed 766
+```
+
+W `$out/blind/` powstaje 14 pasków (oryginał | A | B). Klucz `$out/key/key.toml` otwórz po ocenie.
+W kluczu `edit` oznacza edycję po LaMa. Osobny katalog chroni wyniki SHI-751 przed nadpisaniem.
