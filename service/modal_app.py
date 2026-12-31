@@ -75,7 +75,7 @@ def download_models() -> None:
 
 @app.cls(
         image=gpu_image,
-        gpu=["RTX-PRO-6000", "H100"],
+        gpu=["RTX-PRO-6000", "H200"],
         memory=48 * 1024,
         cpu=8,
         volumes={_MODELS_ROOT: models_volume, _PHOTOS_ROOT: photos_volume},

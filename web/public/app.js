@@ -79,7 +79,7 @@ function drawPod() {
   button.disabled = pod.phase !== "asleep";
   button.querySelector("span").textContent = podText(pod);
   element("hint").textContent = pod.phase === "asleep"
-    ? "Model śpi, więc pierwsze zdjęcie potrwa kilka minut dłużej."
+    ? "Model śpi, więc pierwsze zdjęcie potrwa około dwóch minut dłużej."
     : "";
   drawProgress();
 }
@@ -110,7 +110,7 @@ function progressOf(photo, pod) {
   }
   if (photo.status === "queued") return ["W kolejce", "Zaraz się za nie biorę.", 25];
   if (photo.status === "describing") return ["Oglądam zdjęcie", "Szukam ludzi i dobieram postacie.", 32];
-  return ["Maluję", `Osoba ${photo.person} z ${photo.people}. Każda zajmuje około minuty.`, 40 + (58 * (photo.person - 0.5)) / Math.max(1, photo.people)];
+  return ["Maluję", `Osoba ${photo.person} z ${photo.people}. Każda zajmuje około pół minuty.`, 40 + (58 * (photo.person - 0.5)) / Math.max(1, photo.people)];
 }
 
 function drawProgress() {
