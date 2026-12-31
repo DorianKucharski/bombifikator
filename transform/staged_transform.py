@@ -759,7 +759,8 @@ def edit_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: Char
             painter = QwenEditPainter(rendering, edit, characters.characters)
             remover = BackgroundRemover(depth.matte_model, depth.matte_on_cpu)
         sequence = _painting_sequence(tuple(photo_tasks), disparity, output_dir, depth)
-        edited = edited_photo(painter, remover, photo, sequence, references, characters.by_slug(), edit,
+        canvas = cleared if edit.use_cleared_input else photo
+        edited = edited_photo(painter, remover, canvas, sequence, references, characters.by_slug(), edit,
                               depth.feather_pixels, rendering.seed)
         cv2.imwrite(str(depicted_path(output_dir, photo_stem)),
                     finished_photo(edited, cleared, cleanup, depth.feather_pixels))

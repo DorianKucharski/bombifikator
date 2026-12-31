@@ -207,6 +207,7 @@ min_matte_coverage = 0.4
 
 [transform.edit_painting]
 enabled = false
+use_cleared_input = false
 model_id = "Qwen/Qwen-Image-Edit-2511"
 render_pixels = 1024
 context_ratio = 0.2

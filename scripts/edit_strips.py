@@ -53,7 +53,7 @@ def main() -> None:
     parser.add_argument("--shuffle-seed", type=int, required=True)
     args = parser.parse_args()
     originals = _originals(Path("data/input"))
-    root = run_edit_probe.ROOT
+    root = run_edit_probe.probe_root()
     key = blind_pairs(args.source, originals, args.baseline, args.shuffle_seed, root)
     (root / "key").mkdir(parents=True, exist_ok=True)
     with (root / "key" / "key.toml").open("wb") as handle:
