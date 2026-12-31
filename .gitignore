@@ -11,3 +11,7 @@ data/
 .vscode/
 .DS_Store
 Thumbs.db
+android/.gradle/
+android/**/build/
+web/.wrangler/
+web/public/bombifikator.apk

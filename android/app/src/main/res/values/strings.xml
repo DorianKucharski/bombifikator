@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Bombifikator</string>
+    <string name="offline">Brak połączenia. Dotknij, żeby spróbować ponownie.</string>
+</resources>
