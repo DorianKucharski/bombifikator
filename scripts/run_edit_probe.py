@@ -10,7 +10,9 @@ from shutil import copy2, copytree
 
 import cv2
 
+from sharedkernel.config_provider import ConfigProvider
 from transform.painting_plan import read_plan
+from transform.transform_config import EditPaintingConfig
 
 ROOT = Path("data/output/edit_probe")
 SEEDS = (42, 7)
@@ -18,8 +20,14 @@ RENDER_MINUTES = 150
 CPU_THREADS = "14"
 
 
+def probe_root() -> Path:
+    provider = ConfigProvider.from_file(Path("config/config.toml"))
+    edit = EditPaintingConfig.from_config_provider(provider)
+    return ROOT / "cleared_input" if edit.use_cleared_input else ROOT
+
+
 def run_directory(seed: int) -> Path:
-    return ROOT / "edit" / f"s{seed}"
+    return probe_root() / "edit" / f"s{seed}"
 
 
 def environment(seed: int) -> dict[str, str]:

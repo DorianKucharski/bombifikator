@@ -105,11 +105,25 @@ class EditProbeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "baseline"):
             edit_strips.blind_pairs(self.source, originals, baseline, 3, self.root / "out")
 
-    def test_key_written_by_main_is_valid_toml(self) -> None:
+    def test_cleared_probe_uses_separate_renders_strips_and_key(self) -> None:
+        self.assertEqual(probe.ROOT / "edit" / "s42", probe.run_directory(42))
+        with patch.dict(os.environ, {"BOMBIFIKATOR_TRANSFORM_EDIT_PAINTING_USE_CLEARED_INPUT": "true"}):
+            self._build_strips()
+        variant = probe.ROOT / "cleared_input"
+        for seed in probe.SEEDS:
+            self.assertTrue((variant / "edit" / f"s{seed}" / "depicted" / "bar.png").is_file())
+            self.assertFalse(probe.run_directory(seed).exists())
+        self.assertTrue((variant / "blind" / "01.jpg").is_file())
+        self.assertTrue((variant / "key" / "key.toml").is_file())
+
+    def _build_strips(self) -> None:
         originals, baseline = self._complete_probe()
         arguments = ["edit_strips", str(self.source), "--baseline", str(baseline), "--shuffle-seed", "5"]
         with patch("sys.argv", arguments), patch.object(edit_strips, "_originals", return_value=originals):
             edit_strips.main()
+
+    def test_key_written_by_main_is_valid_toml(self) -> None:
+        self._build_strips()
         with (probe.ROOT / "key" / "key.toml").open("rb") as handle:
             key = tomllib.load(handle)
         self.assertEqual(4, len(key))

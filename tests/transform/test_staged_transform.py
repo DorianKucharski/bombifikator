@@ -14,6 +14,7 @@ import numpy
 from sharedkernel.config_provider import ConfigProvider
 from sharedkernel.utils.geometry import BoundingBox
 from transform.depth_painting import DEPTH_NEGATIVE_PROMPT
+from transform.edit_painting import EditRequest
 from transform.painting_plan import PaintingTask
 from transform.transform_config import (CharacterLoraConfig, CleanupConfig, DepthPaintingConfig, EditPaintingConfig,
                                         RenderingConfig, TrainedCharacter)
@@ -91,22 +92,26 @@ class TestEditStage(unittest.TestCase):
                 replace(DepthPaintingConfig.from_config_provider(provider), save_debug=False),
                 edit, replace(CleanupConfig.from_config_provider(provider), during_depict=False))
 
-    def test_edit_stage_edits_the_original_photo_with_each_matched_reference(self) -> None:
+    def _render(self, use_cleared_input: bool) -> tuple[EditRequest, numpy.ndarray]:
         rendering, depth, edit, cleanup = self._configs()
         with TemporaryDirectory() as directory:
             root = Path(directory)
             cv2.imwrite(str(root / "group.png"), numpy.full((100, 100, 3), 120, numpy.uint8))
             reference = root / "hero.png"
             cv2.imwrite(str(reference), numpy.full((8, 8, 3), 7, numpy.uint8))
-            edit = replace(edit, references={"hero": reference})
+            edit = replace(edit, references={"hero": reference}, use_cleared_input=use_cleared_input)
             cleared = staged.cleared_path(root, "group")
             cleared.parent.mkdir(parents=True)
             cv2.imwrite(str(cleared), numpy.zeros((100, 100, 3), numpy.uint8))
             task = PaintingTask("group", 0, "hero", BoundingBox(20, 10, 80, 90), "", "", "person")
             mask = numpy.zeros((100, 100), numpy.uint8)
-            mask[30:80, 30:70] = 255
+            mask[30:80, 30:55] = 255
             staged.mask_path(root, "group", 0).parent.mkdir(exist_ok=True)
             cv2.imwrite(str(staged.mask_path(root, "group", 0)), mask)
+            second = replace(task, person_index=1)
+            second_mask = numpy.zeros_like(mask)
+            second_mask[30:80, 60:75] = 255
+            cv2.imwrite(str(staged.mask_path(root, "group", 1)), second_mask)
             loras = CharacterLoraConfig(characters=(TrainedCharacter("hero", "tok", Path("x"), "hero look"),))
             painter = Mock()
             painter.paint.side_effect = lambda request: numpy.full_like(request.scene, 250)
@@ -114,7 +119,7 @@ class TestEditStage(unittest.TestCase):
             remover.cut_out.side_effect = lambda image: numpy.dstack(
                     [image, numpy.zeros(image.shape[:2], numpy.uint8)])
             with (
-                patch.object(staged, "read_plan", return_value=(task,)),
+                patch.object(staged, "read_plan", return_value=(task, second)),
                 patch.object(staged, "_disparity", return_value=numpy.zeros((100, 100), numpy.float32)),
                 patch.object(staged, "QwenEditPainter", return_value=painter) as painter_class,
                 patch.object(staged, "BackgroundRemover", return_value=remover),
@@ -123,12 +128,22 @@ class TestEditStage(unittest.TestCase):
                 self.assertEqual(1, staged.edit_stage(root, root, root, loras, rendering, depth, edit, cleanup))
             depth_painter.assert_not_called()
             painter_class.assert_called_once_with(rendering, edit, loras.characters)
-            request = painter.paint.call_args.args[0]
-            self.assertTrue((request.scene == 120).all())
+            first_call, second_call = painter.paint.call_args_list
+            request = first_call.args[0]
+            self.assertTrue((second_call.args[0].scene == 250).any())
             self.assertTrue((request.references[0] == 7).all())
             self.assertIn("hero look", request.instruction)
             result = cv2.imread(str(staged.depicted_path(root, "group")))
-            self.assertEqual([120, 250], result[[5, 55], [5, 50], 0].tolist())
+            return request, result
+
+    def test_cleared_input_changes_the_starting_photo_and_keeps_the_edit_mask(self) -> None:
+        original, original_result = self._render(False)
+        cleared, cleared_result = self._render(True)
+        self.assertTrue((original.scene == 120).all())
+        self.assertTrue((cleared.scene == 0).all())
+        numpy.testing.assert_array_equal(original.area, cleared.area)
+        self.assertEqual([120, 250], original_result[[5, 55], [5, 42], 0].tolist())
+        self.assertEqual([0, 250], cleared_result[[5, 55], [5, 42], 0].tolist())
 
     def test_character_without_lora_entry_is_rejected_before_painting(self) -> None:
         rendering, depth, edit, cleanup = self._configs()
