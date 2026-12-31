@@ -1271,7 +1271,7 @@ i karty jako strukturę. Tu postać jest podmiotem, a kompozycję trzyma maska.
   Pusty `BASE_MODEL_ID` pomija pobieranie Qwen-Image. Bez tych zmiennych instaluje to samo co dotąd.
   `sync_pod.sh` zostaje bez zmian, obrazki z tabeli `references` wysyła osobno `sync_edit_references.sh`.
 
-Ślepa próba, jeszcze nieuruchomiona. Te same 7 zdjęć i plan z `overlap_new_s42`, ziarna 42 i 7.
+W ślepej próbie użyliśmy tych samych 7 zdjęć i planu z `overlap_new_s42` oraz ziaren 42 i 7.
 Punktem odniesienia jest `cleanup_v2`, bo przy wyłączonych przełącznikach domyślne maski się nie zmieniły.
 Najpierw lokalnie w WSL, potem na podzie, na końcu znowu lokalnie:
 
@@ -1300,3 +1300,83 @@ Paski (oryginał | A | B) są w `data/output/edit_probe/blind/`, klucz w `key/ke
 Skrypt pomija gotowe ziarna, a po `--minutes` z brakującymi zdjęciami kończy się błędem. Paski powstają
 tylko wtedy, gdy oba ziarna i `cleanup_v2` mają wszystkie zdjęcia z planu. Szacunek: 54 edycje po ok. 80 s
 (A800, 40 kroków z CFG), pobranie 57,7 GB, razem ok. 2 h 20 min na A100 SXM za 2,19 USD/h, ok. 5,2 USD.
+
+## Wynik próby edycji całej osoby (2026-12-31, SHI-751, SHI-752, SHI-753)
+
+**Edycja przegrała z `cleanup_v2` w ślepej próbie.** Qwen-Image-Edit-2511 z jednym obrazkiem postaci,
+bez LoRA, wygrał 3 pary na 14 i przegrał 11, bez remisów (7 zdjęć, ziarna 42 i 7). Pod pracował
+123,18 min, co przy stawce z dyskiem dało 4,55 USD.
+
+- **Do pokazania** po edycji był tylko parking (1 z 7 zdjęć przy wymaganych 5). Na obu ziarnach
+  spod uchwytu walizki zniknęła prawdziwa nogawka. Trzecią parę edycja wygrała w aucie na ziarnie 42,
+  ale za Sułtanem została połowa sylwetki człowieka w okularach. Z `cleanup_v2` do pokazania była tylko kuchnia,
+  też na obu ziarnach.
+- **Przesądziła kompozycja.** Postacie dało się rozpoznać, ale w 11 z 14 wyników model nie zamalował
+  całej osoby. W masce zostawiał prawdziwą twarz, dłoń albo ubranie lub malował płaską białą albo
+  szarą plamę. W kuchni na ziarnie 42 przez hełm prześwitywała szafka, a na 7 wokół postaci została
+  biała obwódka i na rurze prawdziwa dłoń. `enabled` w `[transform.edit_painting]` zostaje wyłączony.
+
+## Co zostaje z człowieka po edycji (SHI-765)
+
+`python -m scripts.edit_residue_report data /var/tmp/SHI-765` wypisuje raport i zapisuje tam
+`edit_residue.json`. Oba wyniki mierzymy na tych samych maskach edycji z planu `overlap_new_s42`.
+Sumujemy piksele 27 osób na dwóch ziarnach, więc wspólny fragment masek liczy się dla każdej osoby.
+Mamy tylko końcowe zdjęcia. Nie widać, co nadpisała kolejna postać.
+
+- Przy średniej bezwzględnej różnicy RGB poniżej 12 z 255 w oknie 7×7 edycja zachowała **12,41%**
+  maski, a `cleanup_v2` **5,13%**. W prostokącie głowy 15,92% i 4,91%, poza nim 11,26% i 5,20%.
+  Po poszerzeniu o `area_growth_ratio` 0,06 wychodzi 17,22% i 13,85%. Sam pierścień ma 43,13% i 60,80%,
+  bo zostaje w nim też tło. Na samej sylwetce jest 10,28% i 2,48%, bez windy 5,57% i 2,49%.
+- W pasie 7 px od brzegu maski jest 22,14% i 22,29%, w środku **11,84% i 4,12%**. W poszerzeniu
+  edycja zachowuje 47,71% na mieszanych polach siatki 16×16 i 15,25% na pełnych. W samej masce
+  to 16,13% i 12,40%. Mieszane pola obejmują tylko 16 776 z 19 132 024 pikseli maski i model może
+  je zmieniać. Osłabienie przywracania tła ma małe szanse pomóc.
+- Gdy sylwetka zajmuje mniej niż 30% okna, zostaje 19,16% maski, przy większym wypełnieniu 11,23%.
+  Poniżej 10% powierzchni zdjęcia zostaje 13,89%, od 10% wzwyż 11,76%. Bomba 15,87%, Sułtan 8,20%,
+  Torpeda 4,41%. Faraona w planie brak. Wszystkie osoby w windzie dostały Bombę, więc trudno oddzielić
+  wpływ obrazka postaci od zdjęcia.
+- Płaska biel i szarość (jasność ≥100, rozstęp kanałów ≤15, odchylenie jasności ≤4 w 7×7) zajmują
+  18,88% maski po edycji i 20,52% w `cleanup_v2`. Na wycinkach z windy próg różnicy łapie twarz
+  w okularach i twarz nad brodą na ziarnie 7. Próg płaskości łapie też białe mundury obok plamy.
+- **Jedna próba na później.** Podać edycji okno z `cleared/` po LaMa, zachowując już namalowane postacie.
+  Model odtwarza człowieka głęboko w masce, gdzie nadal widzi go na wejściu. To hipoteza, bo między
+  metodami zmienia się też model. Szacujemy szansę usunięcia głównej wady na 2 z 7 zdjęć (grupa i bar,
+  gdzie zostały twarze i ubrania). W windzie, aucie i kuchni zostają jeszcze plamy lub prześwity,
+  w kasynie zlane sylwetki. Nawet z udanym parkingiem nie liczymy na 5 z 7 do pokazania.
+
+## Próba edycji po usunięciu ludzi przez LaMa (SHI-766)
+
+W `[transform.edit_painting]` opcja `use_cleared_input = false` zostawia oryginał na wejściu.
+Po włączeniu zaczynamy od zdjęcia z `cleared/`. Każda kolejna osoba widzi już namalowane postacie.
+Maski, kolejność i prompty zostają te same. Bez człowieka w oknie model może zgubić jego pozę.
+
+Na obu ziarnach sprawdzamy przede wszystkim grupę i bar (czy znikają twarze i ubrania).
+W windzie i aucie szukamy resztek osób w okularach, w kuchni dłoni na rurze. Plamy i prześwity
+mogą zostać, podobnie jak zlane postacie w kasynie. Na parkingu sprawdzamy, czy nadal nie widać
+nogawki pod uchwytem walizki. To przewidywania przed próbą.
+
+27 osób × 2 ziarna (42 i 7) × ok. 124 s daje ok. 112 min samych edycji. W SHI-751 pod pracował
+ok. 123 min, czyli 4,55 USD przy 2,2178 USD/h za A100 z dyskiem. Na świeżym podzie trzeba doliczyć
+czas pobierania modelu (ok. 57,7 GB) po tej samej stawce. Limit `--minutes 150` daje zapas na
+wahania czasu edycji. Obejmuje oba ziarna, nie obejmuje przygotowania poda i nie wyłącza go.
+
+Po zgodzie na koszt w osobnym zadaniu, lokalnie w WSL na świeżym podzie z aliasem `runpod` wykonaj
+poniższe polecenia. Po pobraniu wyników wyłącz pod przed oceną.
+
+```bash
+export POD=runpod
+bash scripts/sync_pod.sh
+bash scripts/sync_edit_references.sh
+src=data/output/overlap_new_s42
+ssh "$POD" 'mkdir -p /root/bombifikator/data/input_encoded'
+rsync -rlt "$src"/{plan.toml,masks,depth} "$POD:/root/bombifikator/data/input_encoded/"
+ssh "$POD" 'cd /root/bombifikator && DIFFUSERS_VERSION=0.37.0 BASE_MODEL_ID= EDIT_MODEL_ID=Qwen/Qwen-Image-Edit-2511 bash scripts/bootstrap_pod.sh'
+ssh "$POD" 'cd /root/bombifikator && HF_HOME=/root/hf BOMBIFIKATOR_TRANSFORM_EDIT_PAINTING_USE_CLEARED_INPUT=true .venv/bin/python -m scripts.run_edit_probe data/input_encoded --minutes 150'
+out=data/output/edit_probe/cleared_input
+mkdir -p "$out"
+rsync -rlt --exclude depth "$POD:/root/bombifikator/$out/" "$out/"
+BOMBIFIKATOR_TRANSFORM_EDIT_PAINTING_USE_CLEARED_INPUT=true .venv/bin/python -m scripts.edit_strips "$src" --baseline data/output/cleanup_v2 --shuffle-seed 766
+```
+
+W `$out/blind/` powstaje 14 pasków (oryginał | A | B). Klucz `$out/key/key.toml` otwórz po ocenie.
+W kluczu `edit` oznacza edycję po LaMa. Osobny katalog chroni wyniki SHI-751 przed nadpisaniem.
