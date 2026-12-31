@@ -10,6 +10,6 @@
     "run_worker_first": ["/api/*", "/enter"]
   },
   "vars": {
-    "BACKEND_URL": "https://dorian-kucharsky--bombifikator-web.modal.run"
+    "BACKEND_URL": "https://dorian-kucharsky--bombifikator-web.us-east.modal.run"
   }
 }

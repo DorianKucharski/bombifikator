@@ -275,9 +275,19 @@ async function share() {
 }
 
 async function again() {
-  const photo = await askJson(`/api/photos/${state.photo.photo_id}/versions`, { method: "POST" });
-  state.photo = photo;
-  drawProgress();
+  const previous = state.photo;
+  const show = (photo) => {
+    if (state.photo?.photo_id !== photo.photo_id) return;
+    state.photo = photo;
+    drawProgress();
+  };
+  show({ ...previous, status: "queued", failure: null });
+  try {
+    show(await askJson(`/api/photos/${previous.photo_id}/versions`, { method: "POST" }));
+  } catch (failure) {
+    show(previous);
+    throw failure;
+  }
   await refreshPod();
 }
 
