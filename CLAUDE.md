@@ -1241,3 +1241,62 @@ mkdir -p data/output/headgear_probe
 rsync -rlt --exclude depth --exclude prompts.pt --exclude depict_debug runpod:/root/bombifikator/data/output/headgear_probe/ data/output/headgear_probe/
 .venv/bin/python -m scripts.run_headgear_probe blind
 ```
+
+## Edycja całej osoby z obrazkiem postaci (SHI-714)
+
+Przełącznik `enabled` w `[transform.edit_painting]` jest domyślnie wyłączony. Po włączeniu
+(`BOMBIFIKATOR_TRANSFORM_EDIT_PAINTING_ENABLED=true`) `transform depict` nie maluje Qwen-Image z głębią,
+tylko daje każdą osobę od najdalszej do `Qwen/Qwen-Image-Edit-2511`. Model dostaje okno prawdziwego
+zdjęcia z człowiekiem, bez LaMa, i obrazek postaci jako drugi obraz. Polecenie podaje `appearance`.
+Latenty poza maską osoby poszerzoną o `area_growth_ratio` co krok wracają do oryginału, tak jak
+w `QwenDepthPainter`. Wklejamy maskę z `paint_mask` i te kawałki wycięcia BiRefNet, które jej dotykają
+i mieszczą się w poszerzonej masce. Hełm może więc wyjść poza maskę. `cleared/` z LaMa służy tylko
+do `cleanup`. Poprzednie podejście z Edit-2509 (sekcja z 31 sierpnia) dostawało całe zdjęcie bez maski
+i karty jako strukturę. Tu postać jest podmiotem, a kompozycję trzyma maska.
+
+- **Dlaczego 2511** (strony sprawdzone 2026-12-31): Apache 2.0, kilka obrazów wejściowych, ten sam
+  transformer co `Qwen/Qwen-Image` (60 warstw, 24 głowy), więc nasze LoRA się wczytują
+  (`use_character_loras`, domyślnie `false`, bez sprawdzenia jakości). Wymaga `diffusers>=0.37.0`,
+  bo 0.36.0 nie zna `zero_cond_t` z konfiguracji transformera. FLUX 3 Image Klein nie trzyma maski
+  i nie przyjmie naszych LoRA. FLUX 3.1 Image przez API kosztuje 0,015–0,03 USD za obraz, ale też bez LoRA.
+  Warunki BFL z 4 sierpnia 2026 pozwalają na prywatny użytek wyników i dają nam do nich prawa
+  (`bfl.ai/legal/developer-terms-of-service`), ale BFL może uczyć modele na wysłanych zdjęciach i wynikach
+  (`bfl.ai/legal/flux-api-service-terms`, 2(b)), a na każdą rozpoznawalną osobę trzeba mieć zgodę.
+  Dlatego API to tylko awaryjna droga, nie domyślna.
+- **Obrazek postaci** bierzemy z tabeli `[transform.edit_painting.references]`, a gdy postaci tam nie ma,
+  z pierwszej karty z `manifest.toml` w `data/references/cards/<slug>`. Karty `sultan-kosmitow` dalej
+  przedstawiają postać w czarnym turbanie, tak samo lokalny `single_iskaren_clean/iskaren_00.png`.
+  Dla Sułtana bierzemy `data/training/iskaren_v2/iskaren_00.png`.
+- **Środowisko poda.** `bootstrap_pod.sh` przyjmuje `DIFFUSERS_VERSION`, `EDIT_MODEL_ID` i `BASE_MODEL_ID`.
+  Pusty `BASE_MODEL_ID` pomija pobieranie Qwen-Image. Bez tych zmiennych instaluje to samo co dotąd.
+  `sync_pod.sh` zostaje bez zmian, obrazki z tabeli `references` wysyła osobno `sync_edit_references.sh`.
+
+Ślepa próba, jeszcze nieuruchomiona. Te same 7 zdjęć i plan z `overlap_new_s42`, ziarna 42 i 7.
+Punktem odniesienia jest `cleanup_v2`, bo przy wyłączonych przełącznikach domyślne maski się nie zmieniły.
+Najpierw lokalnie w WSL, potem na podzie, na końcu znowu lokalnie:
+
+```bash
+export POD="${POD:-runpod}"
+bash scripts/sync_pod.sh
+bash scripts/sync_edit_references.sh
+src=data/output/overlap_new_s42
+ssh "$POD" 'mkdir -p /root/bombifikator/data/input_encoded'
+rsync -rlt "$src"/{plan.toml,masks,depth} "$POD:/root/bombifikator/data/input_encoded/"
+ssh "$POD" 'cd /root/bombifikator && DIFFUSERS_VERSION=0.37.0 BASE_MODEL_ID= EDIT_MODEL_ID=Qwen/Qwen-Image-Edit-2511 bash scripts/bootstrap_pod.sh'
+```
+
+```bash
+cd /root/bombifikator && export HF_HOME=/root/hf
+.venv/bin/python -m scripts.run_edit_probe data/input_encoded --minutes 150
+```
+
+```bash
+mkdir -p data/output/edit_probe
+rsync -rlt --exclude depth "$POD:/root/bombifikator/data/output/edit_probe/" data/output/edit_probe/
+.venv/bin/python -m scripts.edit_strips data/output/overlap_new_s42 --shuffle-seed 2611
+```
+
+Paski (oryginał | A | B) są w `data/output/edit_probe/blind/`, klucz w `key/key.toml`.
+Skrypt pomija gotowe ziarna, a po `--minutes` z brakującymi zdjęciami kończy się błędem. Paski powstają
+tylko wtedy, gdy oba ziarna i `cleanup_v2` mają wszystkie zdjęcia z planu. Szacunek: 54 edycje po ok. 80 s
+(A800, 40 kroków z CFG), pobranie 57,7 GB, razem ok. 2 h 20 min na A100 SXM za 2,19 USD/h, ok. 5,2 USD.

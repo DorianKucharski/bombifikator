@@ -23,6 +23,7 @@ from transform.character_prompt import (build_character_prompt, build_depth_prom
 from transform.character_renderer import CHARACTER_NEGATIVE_PROMPT
 from transform.close_up import CloseUpZoom
 from transform.depict_debug import write_depict_debug, write_order, write_protection
+from transform.edit_painting import edited_photo, finished_photo, reference_image, reference_path
 from transform.depth_occlusion import nearer_than_person
 from transform.depth_painting import (DEPTH_NEGATIVE_PROMPT, control_image, found_head, head_region, matte_selection,
                                       owned_by_nearer, paint_mask, softened_within)
@@ -44,8 +45,10 @@ from transform.qwen_painter import (EncodedPrompt, QwenBackgroundFiller, QwenDep
 from transform.scene_inpainting import (InpaintWindow, blended_back, grown_around, inpaint_window, paste_alpha,
                                          pasted_back, window_image, window_mask)
 from transform.second_clear import cleared_again, flat_grey_residue, worth_clearing_again
+from transform.qwen_edit_painter import QwenEditPainter
 from transform.transform_config import (CharacterLoraConfig, CleanupConfig, DepthPaintingConfig, DescriptionConfig,
-                                        MatchingConfig, RenderingConfig, SegmentationConfig, TransformPaths)
+                                        EditPaintingConfig, MatchingConfig, RenderingConfig, SegmentationConfig,
+                                        TransformPaths)
 
 LOGGER = get_logger("transform.staged_transform")
 
@@ -709,3 +712,58 @@ def depict_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: Ch
         finished += 1
         LOGGER.info("depicted photo finished: photo=%s people=%d", photo_stem, len(photo_tasks))
     return finished
+
+
+def _edit_inputs(photos: dict[str, Path], output_dir: Path,
+                 photo_stem: str) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray] | None:
+    photo = cv2.imread(str(photos[photo_stem])) if photo_stem in photos else None
+    cleared = cv2.imread(str(cleared_path(output_dir, photo_stem)))
+    if photo is None or cleared is None:
+        LOGGER.warning("input photo missing: photo=%s", photo_stem)
+        return None
+    disparity = _disparity(output_dir, photo_stem, photo.shape[:2])
+    if disparity is None:
+        LOGGER.warning("depth missing, run 'transform encode' first: photo=%s", photo_stem)
+        return None
+    return photo, cleared, disparity
+
+
+def edit_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: CharacterLoraConfig,
+               rendering: RenderingConfig, depth: DepthPaintingConfig, edit: EditPaintingConfig,
+               cleanup: CleanupConfig) -> int:
+    tasks = read_plan(output_dir / PLAN_FILE_NAME)
+    slugs = frozenset(task.slug for task in tasks)
+    characters = loras.restricted_to(slugs)
+    missing = slugs - characters.by_slug().keys()
+    if missing:
+        raise ValueError(f"characters missing from transform.characters: {sorted(missing)}")
+    references = {slug: reference_image(reference_path(slug, edit)) for slug in sorted(slugs)}
+    ensure_directory(output_dir / DEPICTED_DIR_NAME)
+    photos = {path.stem: path for path in _photo_paths(input_dir)}
+    tasks_by_photo: dict[str, list[PaintingTask]] = {}
+    for task in tasks:
+        tasks_by_photo.setdefault(task.photo_stem, []).append(task)
+    _clear_people(photos, tasks_by_photo, output_dir, weights_dir, rendering, depth)
+    painter = None
+    remover = None
+    finished = 0
+    for photo_stem, photo_tasks in tasks_by_photo.items():
+        if depicted_path(output_dir, photo_stem).is_file():
+            LOGGER.info("edited photo reused: photo=%s", photo_stem)
+            continue
+        inputs = _edit_inputs(photos, output_dir, photo_stem)
+        if inputs is None:
+            continue
+        photo, cleared, disparity = inputs
+        if painter is None:
+            painter = QwenEditPainter(rendering, edit, characters.characters)
+            remover = BackgroundRemover(depth.matte_model, depth.matte_on_cpu)
+        sequence = _painting_sequence(tuple(photo_tasks), disparity, output_dir, depth)
+        edited = edited_photo(painter, remover, photo, sequence, references, characters.by_slug(), edit,
+                              depth.feather_pixels, rendering.seed)
+        cv2.imwrite(str(depicted_path(output_dir, photo_stem)),
+                    finished_photo(edited, cleared, cleanup, depth.feather_pixels))
+        finished += 1
+        LOGGER.info("edited photo finished: photo=%s people=%d", photo_stem, len(photo_tasks))
+    return finished
+
