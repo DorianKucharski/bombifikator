@@ -83,28 +83,16 @@ class TestDepictStage(unittest.TestCase):
             self.assertTrue(expected.issubset({path.name for path in folder.iterdir()}))
 
 
-class TestPaintingStage(unittest.TestCase):
-    def _configs(self, enabled: bool) -> tuple[RenderingConfig, DepthPaintingConfig, EditPaintingConfig,
-                                               CleanupConfig]:
+class TestEditStage(unittest.TestCase):
+    def _configs(self) -> tuple[RenderingConfig, DepthPaintingConfig, EditPaintingConfig, CleanupConfig]:
         provider = ConfigProvider.from_file(Path("config/config.toml"))
-        edit = replace(EditPaintingConfig.from_config_provider(provider), enabled=enabled, render_pixels=256)
+        edit = replace(EditPaintingConfig.from_config_provider(provider), render_pixels=256)
         return (RenderingConfig.from_config_provider(provider),
                 replace(DepthPaintingConfig.from_config_provider(provider), save_debug=False),
                 edit, replace(CleanupConfig.from_config_provider(provider), during_depict=False))
 
-    def test_switch_off_runs_the_depth_painting_and_never_the_edit(self) -> None:
-        rendering, depth, edit, cleanup = self._configs(enabled=False)
-        root, loras = Path("unused"), Mock()
-        with (
-            patch.object(staged, "depict_stage", return_value=3) as depict,
-            patch.object(staged, "edit_stage") as edited,
-        ):
-            self.assertEqual(3, staged.painting_stage(root, root, root, loras, rendering, depth, edit, cleanup))
-        depict.assert_called_once_with(root, root, root, loras, rendering, depth, cleanup)
-        edited.assert_not_called()
-
-    def test_switch_on_edits_the_original_photo_with_each_matched_reference(self) -> None:
-        rendering, depth, edit, cleanup = self._configs(enabled=True)
+    def test_edit_stage_edits_the_original_photo_with_each_matched_reference(self) -> None:
+        rendering, depth, edit, cleanup = self._configs()
         with TemporaryDirectory() as directory:
             root = Path(directory)
             cv2.imwrite(str(root / "group.png"), numpy.full((100, 100, 3), 120, numpy.uint8))
@@ -132,7 +120,7 @@ class TestPaintingStage(unittest.TestCase):
                 patch.object(staged, "BackgroundRemover", return_value=remover),
                 patch.object(staged, "QwenDepthPainter") as depth_painter,
             ):
-                self.assertEqual(1, staged.painting_stage(root, root, root, loras, rendering, depth, edit, cleanup))
+                self.assertEqual(1, staged.edit_stage(root, root, root, loras, rendering, depth, edit, cleanup))
             depth_painter.assert_not_called()
             painter_class.assert_called_once_with(rendering, edit, loras.characters)
             request = painter.paint.call_args.args[0]
@@ -143,7 +131,7 @@ class TestPaintingStage(unittest.TestCase):
             self.assertEqual([120, 250], result[[5, 55], [5, 50], 0].tolist())
 
     def test_character_without_lora_entry_is_rejected_before_painting(self) -> None:
-        rendering, depth, edit, cleanup = self._configs(enabled=True)
+        rendering, depth, edit, cleanup = self._configs()
         task = PaintingTask("group", 0, "stranger", BoundingBox(0, 0, 10, 10), "", "", "")
         root = Path("unused")
         with patch.object(staged, "read_plan", return_value=(task,)):

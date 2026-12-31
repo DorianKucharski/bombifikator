@@ -15,7 +15,7 @@ from scripts import run_edit_probe as probe
 from sharedkernel.config_provider import ConfigProvider
 from sharedkernel.utils.geometry import BoundingBox
 from transform.painting_plan import PaintingTask, write_plan
-from transform.transform_config import DepthPaintingConfig, EditPaintingConfig, RenderingConfig
+from transform.transform_config import DepthPaintingConfig, RenderingConfig, edit_painting_enabled
 
 
 class EditProbeTest(unittest.TestCase):
@@ -34,45 +34,57 @@ class EditProbeTest(unittest.TestCase):
     def test_environment_turns_on_only_the_edit_path_with_the_seed(self) -> None:
         with patch.dict(os.environ, probe.environment(7)):
             provider = ConfigProvider.from_file(Path("config/config.toml"))
-            self.assertTrue(EditPaintingConfig.from_config_provider(provider).enabled)
+            self.assertTrue(edit_painting_enabled(provider))
             self.assertEqual(7, RenderingConfig.from_config_provider(provider).seed)
             depth = DepthPaintingConfig.from_config_provider(provider)
         self.assertEqual("farthest_first", depth.paint_order)
         self.assertFalse(depth.rounded_headroom or depth.head_area_mask or depth.two_pass_close_up)
 
+    def _write(self, directory: Path, stems: tuple[str, ...], value: int) -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        for stem in stems:
+            cv2.imwrite(str(directory / f"{stem}.png"), numpy.full((4, 4, 3), value, numpy.uint8))
+
     def test_finished_seeds_are_skipped_and_missing_ones_render_into_their_own_folder(self) -> None:
-        finished = probe.run_directory(42) / "depicted"
-        finished.mkdir(parents=True)
-        for stem in ("bar", "car"):
-            cv2.imwrite(str(finished / f"{stem}.png"), numpy.zeros((4, 4, 3), numpy.uint8))
-        with patch.object(probe.subprocess, "run") as run, patch.object(probe, "incomplete_outputs",
-                                                                         side_effect=[(), (Path("x"),), ()]):
+        self._write(probe.run_directory(42) / "depicted", ("bar", "car"), 0)
+        rendered = lambda *args, **kwargs: self._write(probe.run_directory(7) / "depicted", ("bar", "car"), 0)
+        with patch.object(probe.subprocess, "run", side_effect=rendered) as run:
             probe.run(self.source, deadline=float("inf"))
-        command = run.call_args.args[0]
-        self.assertEqual(str(probe.run_directory(7)), command[-1])
+        run.assert_called_once()
+        self.assertEqual(str(probe.run_directory(7)), run.call_args.args[0][-1])
         self.assertEqual("true", run.call_args.kwargs["env"]["BOMBIFIKATOR_TRANSFORM_EDIT_PAINTING_ENABLED"])
         self.assertTrue((probe.run_directory(7) / "plan.toml").is_file())
         self.assertTrue((probe.run_directory(7) / "depth").is_symlink())
+
+    def test_expired_deadline_with_missing_photos_fails(self) -> None:
+        with patch.object(probe.subprocess, "run") as run:
+            with self.assertRaises(TimeoutError):
+                probe.run(self.source, deadline=0.0)
+        run.assert_not_called()
+
+    def test_render_that_leaves_photos_missing_fails(self) -> None:
+        with patch.object(probe.subprocess, "run"):
+            with self.assertRaisesRegex(RuntimeError, "incomplete render"):
+                probe.run(self.source, deadline=float("inf"))
 
     def test_incomplete_outputs_lists_each_photo_of_the_plan_once(self) -> None:
         missing = probe.incomplete_outputs(self.root / "nowhere", probe.photo_stems(self.source))
         self.assertEqual(["bar.png", "car.png"], [path.name for path in missing])
 
-    def test_blind_pairs_hide_the_side_and_the_key_reveals_it(self) -> None:
+    def _complete_probe(self) -> tuple[dict[str, Path], Path]:
         originals, baseline = {}, self.root / "baseline"
         for seed in probe.SEEDS:
-            edited = probe.run_directory(seed) / "depicted"
-            edited.mkdir(parents=True)
-            (baseline / f"s{seed}" / "depicted").mkdir(parents=True)
-            for stem in ("bar", "car"):
-                cv2.imwrite(str(edited / f"{stem}.png"), numpy.full((4, 4, 3), 200, numpy.uint8))
-                cv2.imwrite(str(baseline / f"s{seed}" / "depicted" / f"{stem}.png"),
-                            numpy.full((4, 4, 3), 20, numpy.uint8))
-                originals[stem] = self.root / f"{stem}.png"
-                cv2.imwrite(str(originals[stem]), numpy.full((4, 4, 3), 100, numpy.uint8))
-        key = edit_strips.blind_pairs(originals, baseline, 3, self.root / "out")
+            self._write(probe.run_directory(seed) / "depicted", ("bar", "car"), 200)
+            self._write(baseline / f"s{seed}" / "depicted", ("bar", "car"), 20)
+        self._write(self.root / "originals", ("bar", "car"), 100)
+        originals = {stem: self.root / "originals" / f"{stem}.png" for stem in ("bar", "car")}
+        return originals, baseline
+
+    def test_blind_pairs_hide_the_side_and_the_key_reveals_it(self) -> None:
+        originals, baseline = self._complete_probe()
+        key = edit_strips.blind_pairs(self.source, originals, baseline, 3, self.root / "out")
         self.assertEqual(4, len(key))
-        self.assertEqual(key, edit_strips.blind_pairs(originals, baseline, 3, self.root / "again"))
+        self.assertEqual(key, edit_strips.blind_pairs(self.source, originals, baseline, 3, self.root / "again"))
         for name, entry in key.items():
             strip = cv2.imread(str(self.root / "out" / "blind" / name))
             edited_on_left = strip[0, 5, 0] > 150
@@ -80,20 +92,28 @@ class EditProbeTest(unittest.TestCase):
             self.assertEqual({"edit", "cleanup_v2"}, {entry["A"], entry["B"]})
         self.assertEqual({"42", "7"}, {entry["seed"] for entry in key.values()})
 
-    def test_strips_without_renders_fail(self) -> None:
-        with self.assertRaises(ValueError):
-            edit_strips.blind_pairs({}, self.root, 1, self.root / "out")
+    def test_a_missing_seed_photo_stops_the_strips_before_any_is_written(self) -> None:
+        originals, baseline = self._complete_probe()
+        (probe.run_directory(7) / "depicted" / "car.png").unlink()
+        with self.assertRaisesRegex(ValueError, "s7"):
+            edit_strips.blind_pairs(self.source, originals, baseline, 3, self.root / "out")
+        self.assertFalse((self.root / "out").exists())
+
+    def test_a_missing_baseline_photo_stops_the_strips(self) -> None:
+        originals, baseline = self._complete_probe()
+        (baseline / "s42" / "depicted" / "bar.png").unlink()
+        with self.assertRaisesRegex(ValueError, "baseline"):
+            edit_strips.blind_pairs(self.source, originals, baseline, 3, self.root / "out")
 
     def test_key_written_by_main_is_valid_toml(self) -> None:
-        key = {"01.jpg": {"photo": "bar", "seed": "42", "A": "edit", "B": "cleanup_v2"}}
-        with patch.object(edit_strips, "blind_pairs", return_value=key), patch.object(edit_strips, "ROOT",
-                                                                                      self.root / "probe"), \
-                patch("sys.argv", ["edit_strips", "--shuffle-seed", "5"]), \
-                patch.object(edit_strips.Path, "iterdir", return_value=iter(())):
+        originals, baseline = self._complete_probe()
+        arguments = ["edit_strips", str(self.source), "--baseline", str(baseline), "--shuffle-seed", "5"]
+        with patch("sys.argv", arguments), patch.object(edit_strips, "_originals", return_value=originals):
             edit_strips.main()
-        with (self.root / "probe" / "key" / "key.toml").open("rb") as handle:
-            self.assertEqual(key, tomllib.load(handle))
-
+        with (probe.ROOT / "key" / "key.toml").open("rb") as handle:
+            key = tomllib.load(handle)
+        self.assertEqual(4, len(key))
+        self.assertTrue((probe.ROOT / "blind" / "01.jpg").is_file())
 
 if __name__ == "__main__":
     unittest.main()

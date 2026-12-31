@@ -1259,21 +1259,26 @@ i karty jako strukturę. Tu postać jest podmiotem, a kompozycję trzyma maska.
   (`use_character_loras`, domyślnie `false`, bez sprawdzenia jakości). Wymaga `diffusers>=0.37.0`,
   bo 0.36.0 nie zna `zero_cond_t` z konfiguracji transformera. FLUX 3 Image Klein nie trzyma maski
   i nie przyjmie naszych LoRA. FLUX 3.1 Image przez API kosztuje 0,015–0,03 USD za obraz, ale też bez LoRA.
+  Warunki BFL z 4 sierpnia 2026 pozwalają na prywatny użytek wyników i dają nam do nich prawa
+  (`bfl.ai/legal/developer-terms-of-service`), ale BFL może uczyć modele na wysłanych zdjęciach i wynikach
+  (`bfl.ai/legal/flux-api-service-terms`, 2(b)), a na każdą rozpoznawalną osobę trzeba mieć zgodę.
+  Dlatego API to tylko awaryjna droga, nie domyślna.
 - **Obrazek postaci** bierzemy z tabeli `[transform.edit_painting.references]`, a gdy postaci tam nie ma,
   z pierwszej karty z `manifest.toml` w `data/references/cards/<slug>`. Karty `sultan-kosmitow` dalej
   przedstawiają postać w czarnym turbanie, tak samo lokalny `single_iskaren_clean/iskaren_00.png`.
   Dla Sułtana bierzemy `data/training/iskaren_v2/iskaren_00.png`.
 - **Środowisko poda.** `bootstrap_pod.sh` przyjmuje `DIFFUSERS_VERSION`, `EDIT_MODEL_ID` i `BASE_MODEL_ID`.
   Pusty `BASE_MODEL_ID` pomija pobieranie Qwen-Image. Bez tych zmiennych instaluje to samo co dotąd.
-  `sync_pod.sh` wysyła obrazki z tabeli `references`.
+  `sync_pod.sh` zostaje bez zmian, obrazki z tabeli `references` wysyła osobno `sync_edit_references.sh`.
 
 Ślepa próba, jeszcze nieuruchomiona. Te same 7 zdjęć i plan z `overlap_new_s42`, ziarna 42 i 7.
 Punktem odniesienia jest `cleanup_v2`, bo przy wyłączonych przełącznikach domyślne maski się nie zmieniły.
 Najpierw lokalnie w WSL, potem na podzie, na końcu znowu lokalnie:
 
 ```bash
-export POD
+export POD="${POD:-runpod}"
 bash scripts/sync_pod.sh
+bash scripts/sync_edit_references.sh
 src=data/output/overlap_new_s42
 ssh "$POD" 'mkdir -p /root/bombifikator/data/input_encoded'
 rsync -rlt "$src"/{plan.toml,masks,depth} "$POD:/root/bombifikator/data/input_encoded/"
@@ -1288,9 +1293,10 @@ cd /root/bombifikator && export HF_HOME=/root/hf
 ```bash
 mkdir -p data/output/edit_probe
 rsync -rlt --exclude depth "$POD:/root/bombifikator/data/output/edit_probe/" data/output/edit_probe/
-.venv/bin/python -m scripts.edit_strips --shuffle-seed 2611
+.venv/bin/python -m scripts.edit_strips data/output/overlap_new_s42 --shuffle-seed 2611
 ```
 
 Paski (oryginał | A | B) są w `data/output/edit_probe/blind/`, klucz w `key/key.toml`.
-Skrypt pomija gotowe ziarna i kończy po `--minutes`. Szacunek: 54 edycje po ok. 80 s
+Skrypt pomija gotowe ziarna, a po `--minutes` z brakującymi zdjęciami kończy się błędem. Paski powstają
+tylko wtedy, gdy oba ziarna i `cleanup_v2` mają wszystkie zdjęcia z planu. Szacunek: 54 edycje po ok. 80 s
 (A800, 40 kroków z CFG), pobranie 57,7 GB, razem ok. 2 h 20 min na A100 SXM za 2,19 USD/h, ok. 5,2 USD.

@@ -22,12 +22,3 @@ for LORA in ${LORAS}; do
     ssh "${POD}" "mkdir -p ${POD_ROOT}/$(dirname "${LORA}")"
     rsync -rlt --info=progress2 "${LORA}" "${POD}:${POD_ROOT}/${LORA}"
 done
-
-REFERENCES=$(python3 -c "import tomllib; edit = tomllib.load(open('config/config.toml','rb'))['transform'].get('edit_painting', {}); print(' '.join(edit.get('references', {}).values()))")
-for REFERENCE in ${REFERENCES}; do
-    if [ ! -f "${REFERENCE}" ]; then
-        echo "missing edit reference ${REFERENCE}" >&2
-        exit 1
-    fi
-    rsync -Rrlt "${REFERENCE}" "${POD}:${POD_ROOT}/"
-done

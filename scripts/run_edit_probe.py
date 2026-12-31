@@ -58,8 +58,7 @@ def run(source: Path, deadline: float) -> None:
             continue
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            print("Out of time before", directory, flush=True)
-            return
+            raise TimeoutError(f"out of time with {len(missing)} photos missing in {directory}")
         prepare(source, directory)
         for path in missing:
             path.unlink(missing_ok=True)

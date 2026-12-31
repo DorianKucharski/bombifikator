@@ -767,10 +767,3 @@ def edit_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: Char
         LOGGER.info("edited photo finished: photo=%s people=%d", photo_stem, len(photo_tasks))
     return finished
 
-
-def painting_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: CharacterLoraConfig,
-                   rendering: RenderingConfig, depth: DepthPaintingConfig, edit: EditPaintingConfig,
-                   cleanup: CleanupConfig) -> int:
-    if edit.enabled:
-        return edit_stage(input_dir, output_dir, weights_dir, loras, rendering, depth, edit, cleanup)
-    return depict_stage(input_dir, output_dir, weights_dir, loras, rendering, depth, cleanup)

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import cv2
 import numpy
@@ -14,7 +16,7 @@ from sharedkernel.utils.geometry import BoundingBox
 from transform.edit_painting import (EditedPhoto, EditRequest, edit_instruction, edit_selection, edited_photo,
                                      finished_photo, reference_image, reference_path)
 from transform.painting_plan import PaintingTask
-from transform.transform_config import CleanupConfig, EditPaintingConfig, TrainedCharacter
+from transform.transform_config import CleanupConfig, EditPaintingConfig, TrainedCharacter, edit_painting_enabled
 
 _PAINTED = (0, 0, 255)
 
@@ -53,8 +55,20 @@ def _character(slug: str) -> TrainedCharacter:
 
 class TestEditPaintingConfig(unittest.TestCase):
     def test_edit_painting_is_off_in_the_committed_config(self) -> None:
-        provider = ConfigProvider.from_file(Path("config/config.toml"))
-        self.assertFalse(EditPaintingConfig.from_config_provider(provider).enabled)
+        self.assertFalse(edit_painting_enabled(ConfigProvider.from_file(Path("config/config.toml"))))
+
+    def test_config_without_the_section_keeps_editing_off_and_only_its_settings_fail(self) -> None:
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "config.toml"
+            path.write_text("[transform]\noutput_dir = \"out\"\n")
+            provider = ConfigProvider.from_file(path)
+            self.assertFalse(edit_painting_enabled(provider))
+            with self.assertRaisesRegex(ValueError, "transform.edit_painting.model_id"):
+                EditPaintingConfig.from_config_provider(provider)
+
+    def test_environment_switch_turns_editing_on(self) -> None:
+        with patch.dict(os.environ, {"BOMBIFIKATOR_TRANSFORM_EDIT_PAINTING_ENABLED": "true"}):
+            self.assertTrue(edit_painting_enabled(ConfigProvider.from_file(Path("config/config.toml"))))
 
     def test_instruction_without_subject_placeholder_is_rejected(self) -> None:
         with self.assertRaises(ValueError):

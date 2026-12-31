@@ -359,6 +359,10 @@ def _reference_paths(table: Any) -> dict[str, Path]:
     return {str(slug): Path(str(path)) for slug, path in table.items()}
 
 
+def edit_painting_enabled(config_provider: ConfigProvider) -> bool:
+    return config_provider.get_bool("transform.edit_painting.enabled", False)
+
+
 @dataclass(frozen=True)
 class EditPaintingConfig:
     model_id: str
@@ -372,7 +376,6 @@ class EditPaintingConfig:
     references_dir: Path
     references: dict[str, Path]
     use_character_loras: bool = False
-    enabled: bool = False
 
     def __post_init__(self) -> None:
         if "{subject}" not in self.instruction:
@@ -383,7 +386,6 @@ class EditPaintingConfig:
     @classmethod
     def from_config_provider(cls, config_provider: ConfigProvider) -> EditPaintingConfig:
         return cls(
-                enabled=config_provider.get_bool("transform.edit_painting.enabled", cls.enabled),
                 model_id=config_provider.get_str("transform.edit_painting.model_id"),
                 render_pixels=config_provider.get_int("transform.edit_painting.render_pixels"),
                 context_ratio=config_provider.get_float("transform.edit_painting.context_ratio"),

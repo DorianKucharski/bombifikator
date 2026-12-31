@@ -13,7 +13,7 @@ from reference_builder.reference_config import (ClusteringConfig, DetectionConfi
 from training.training_config import DatasetConfig, PreviewConfig
 from transform.transform_config import (CharacterLoraConfig, CleanupConfig, DepthPaintingConfig, DescriptionConfig,
                                         EditPaintingConfig, MatchingConfig, RenderingConfig, SegmentationConfig,
-                                        TrainedCharacter, TransformPaths)
+                                        TrainedCharacter, TransformPaths, edit_painting_enabled)
 from sharedkernel.config_provider import ConfigProvider
 from sharedkernel.env_file import load_env_file
 from sharedkernel.logger import get_logger, set_log_level
@@ -320,16 +320,21 @@ def transform_depict_command(
         out: Path = typer.Argument(..., help="Katalog roboczy przebiegu"),
         config_path: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
 ) -> None:
-    from transform.staged_transform import painting_stage
+    from transform.staged_transform import depict_stage, edit_stage
 
     config_provider = _config_provider(config_path)
-    edit = EditPaintingConfig.from_config_provider(config_provider)
-    finished = painting_stage(input_dir, out, TransformPaths.from_config_provider(config_provider).weights_dir,
-                              CharacterLoraConfig.from_config_provider(config_provider),
-                              RenderingConfig.from_config_provider(config_provider),
-                              DepthPaintingConfig.from_config_provider(config_provider), edit,
-                              CleanupConfig.from_config_provider(config_provider))
-    LOGGER.info("depict finished: photos=%d out=%s edit=%s", finished, out, edit.enabled)
+    weights_dir = TransformPaths.from_config_provider(config_provider).weights_dir
+    loras = CharacterLoraConfig.from_config_provider(config_provider)
+    rendering = RenderingConfig.from_config_provider(config_provider)
+    depth = DepthPaintingConfig.from_config_provider(config_provider)
+    cleanup = CleanupConfig.from_config_provider(config_provider)
+    edit_enabled = edit_painting_enabled(config_provider)
+    if edit_enabled:
+        finished = edit_stage(input_dir, out, weights_dir, loras, rendering, depth,
+                              EditPaintingConfig.from_config_provider(config_provider), cleanup)
+    else:
+        finished = depict_stage(input_dir, out, weights_dir, loras, rendering, depth, cleanup)
+    LOGGER.info("depict finished: photos=%d out=%s edit=%s", finished, out, edit_enabled)
 
 
 @transform_app.command("composite")
