@@ -24,7 +24,7 @@ def _to_bgr(image: Image.Image) -> numpy.ndarray:
     return cv2.cvtColor(numpy.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
 
 
-class _CharacterAdapters:
+class CharacterAdapters:
     def __init__(self, transformer: QwenImageTransformer2DModel, characters: tuple[TrainedCharacter, ...]) -> None:
         if not characters:
             raise ValueError("painter needs at least one trained character")
@@ -47,10 +47,10 @@ class _CharacterAdapters:
 
 def _transformer_with(config: RenderingConfig,
                       characters: tuple[TrainedCharacter, ...]) -> tuple[QwenImageTransformer2DModel,
-                                                                        _CharacterAdapters]:
+                                                                        CharacterAdapters]:
     transformer = QwenImageTransformer2DModel.from_pretrained(
             config.base_model_id, subfolder="transformer", torch_dtype=torch.bfloat16)
-    return transformer, _CharacterAdapters(transformer, characters)
+    return transformer, CharacterAdapters(transformer, characters)
 
 
 class QwenCharacterPainter:
