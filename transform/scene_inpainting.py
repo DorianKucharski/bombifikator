@@ -27,7 +27,7 @@ class InpaintWindow:
 
 
 def inpaint_window(person: BoundingBox, photo_shape: tuple[int, ...], context_ratio: float,
-                   render_pixels: int) -> InpaintWindow:
+                   render_pixels: int, include: numpy.ndarray | None = None) -> InpaintWindow:
     photo_height, photo_width = photo_shape[:2]
     margin_x, margin_y = int(round(person.width * context_ratio)), int(round(person.height * context_ratio))
     region = BoundingBox(
@@ -36,6 +36,10 @@ def inpaint_window(person: BoundingBox, photo_shape: tuple[int, ...], context_ra
             right=min(photo_width, person.right + margin_x),
             bottom=min(photo_height, person.bottom + margin_y),
     )
+    if include is not None and include.any():
+        x, y, width, height = cv2.boundingRect(include.astype(numpy.uint8))
+        region = BoundingBox(min(region.left, x), min(region.top, y),
+                             max(region.right, x + width), max(region.bottom, y + height))
     scale = render_pixels / max(region.width, region.height)
     width = max(_MINIMUM_SIDE, int(region.width * scale))
     height = max(_MINIMUM_SIDE, int(region.height * scale))

@@ -8,7 +8,7 @@ import numpy
 
 from sharedkernel.utils.geometry import BoundingBox
 from transform.scene_inpainting import InpaintWindow, grown_around, window_image
-from transform.transform_config import DepthPaintingConfig
+from transform.transform_config import DepthPaintingConfig, Headgear
 
 DEPTH_NEGATIVE_PROMPT = ("photorealistic skin, human face, real person, white background, blank background, "
                          "blurry, deformed, extra limbs, several characters, watermark, text")
@@ -27,6 +27,32 @@ def lifted(mask: numpy.ndarray, rows: int) -> numpy.ndarray:
 
 
 def paint_mask(silhouette: numpy.ndarray, person: BoundingBox, head: BoundingBox,
+               config: DepthPaintingConfig, slug: str = "", nearer: numpy.ndarray | None = None) -> numpy.ndarray:
+    mask = _base_mask(silhouette, person, head, config)
+    return with_headgear(mask, head, config, slug, nearer)
+
+
+def with_headgear(mask: numpy.ndarray, head: BoundingBox, config: DepthPaintingConfig,
+                  slug: str, nearer: numpy.ndarray | None) -> numpy.ndarray:
+    gear = config.headgear_for(slug)
+    if gear is None:
+        return mask
+    extra = _headgear_mask(head, gear, mask.shape)
+    if nearer is not None:
+        extra &= ~nearer
+    return mask | extra
+
+
+def _headgear_mask(head: BoundingBox, gear: Headgear, shape: tuple[int, ...]) -> numpy.ndarray:
+    rows, columns = numpy.ogrid[:shape[0], :shape[1]]
+    radius_x = max(0.5, head.width * gear.width_ratio / 2)
+    radius_y = max(0.5, head.height * gear.height_ratio / 2)
+    across = (columns + 0.5 - (head.left + head.right) / 2) / radius_x
+    down = (rows + 0.5 - head.bottom + radius_y) / radius_y
+    return across ** 2 + down ** 2 <= 1.0
+
+
+def _base_mask(silhouette: numpy.ndarray, person: BoundingBox, head: BoundingBox,
                config: DepthPaintingConfig) -> numpy.ndarray:
     grown = grown_around(silhouette, person, config.mask_growth_ratio)
     rise = int(person.height * config.headroom_ratio)

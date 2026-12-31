@@ -610,10 +610,14 @@ def _painting_sequence(tasks: tuple[PaintingTask, ...], disparity: numpy.ndarray
     ordered = _farthest_tasks_first(tasks, disparity, silhouettes)
     owned = owned_by_nearer(tuple(silhouettes[task.person_index] for task in ordered))
     nearest_first = depth.paint_order == "nearest_first"
-    pairs = tuple(zip(ordered, owned, strict=True))
-    sequence = pairs[::-1] if nearest_first else pairs
-    return tuple((task, paint_mask(silhouette, task.box, found_head(task.box, task.head, depth), depth))
-                 for task, silhouette in sequence)
+    nearer = numpy.zeros(disparity.shape[:2], dtype=bool)
+    sequence = []
+    for task, silhouette in zip(reversed(ordered), reversed(owned), strict=True):
+        head = found_head(task.box, task.head, depth)
+        mask = paint_mask(silhouette, task.box, head, depth, task.slug, nearer)
+        sequence.append((task, mask))
+        nearer |= silhouette
+    return tuple(sequence if nearest_first else reversed(sequence))
 
 
 def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, cleared: numpy.ndarray,
@@ -633,7 +637,8 @@ def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, clear
         union |= original > 0
         mask = original & ~protected
         head = found_head(task.box, task.head, depth)
-        window = inpaint_window(task.box, canvas.shape, depth.context_ratio, depth.render_pixels)
+        include = mask if depth.headgear_for(task.slug) else None
+        window = inpaint_window(task.box, canvas.shape, depth.context_ratio, depth.render_pixels, include)
         region = window.region
         if nearest_first and not mask[region.top:region.bottom, region.left:region.right].any():
             LOGGER.info("empty mask skipped: photo=%s person=%s", task.photo_stem, task.person_index)

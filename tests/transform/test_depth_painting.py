@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import dataclasses
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy
 
+from scripts.headgear_mask_report import edge_counts
+from sharedkernel.config_provider import ConfigProvider
 from sharedkernel.utils.geometry import BoundingBox
 from transform.character_prompt import CLOSE_UP_PHRASE, CloseUpRule, depth_framing
 from transform.depth_painting import (control_image, found_head, head_dome, head_region, lifted, matted,
@@ -165,6 +169,66 @@ def _longest_true_run(line: numpy.ndarray) -> int:
 
 def _nearer_mask(config: DepthPaintingConfig) -> numpy.ndarray:
     return paint_mask(_person_with_shoulders(), _NEARER_PERSON, _NEARER_HEAD, config)
+
+
+_COMMITTED = ConfigProvider.from_file(Path("config/config.toml"))
+_DEFAULT = DepthPaintingConfig.from_config_provider(_COMMITTED)
+_GEAR = dataclasses.replace(_DEFAULT, character_headgear_mask=True)
+
+
+class TestHeadgear(unittest.TestCase):
+
+    def test_default_preserves_the_original_strip_byte_for_byte(self) -> None:
+        self.assertFalse(_DEFAULT.character_headgear_mask)
+        silhouette = _person_with_shoulders()
+        expected = _column_strip_mask(silhouette, _NEARER_PERSON, _NEARER_HEAD)
+        actual = paint_mask(silhouette, _NEARER_PERSON, _NEARER_HEAD, _DEFAULT, "tytus-bomba")
+        self.assertEqual(expected.tobytes(), actual.tobytes())
+
+    def test_environment_enables_the_switch(self) -> None:
+        with patch.dict("os.environ", BOMBIFIKATOR_TRANSFORM_DEPTH_PAINTING_CHARACTER_HEADGEAR_MASK="true"):
+            self.assertTrue(DepthPaintingConfig.from_config_provider(_COMMITTED).character_headgear_mask)
+
+    def test_gear_is_centred_on_the_head_and_ends_at_the_chin(self) -> None:
+        empty = numpy.zeros((400, 200), dtype=bool)
+        for slug, width, height in (("tytus-bomba", 52, 112), ("sultan-kosmitow", 62, 140),
+                                    ("faraon-onanhutep", 76, 105)):
+            rows, columns = numpy.where(paint_mask(empty, _PERSON, _HEAD, _GEAR, slug))
+            self.assertEqual((90 - width // 2, 90 + width // 2), (columns.min(), columns.max() + 1))
+            self.assertEqual((150 - height, 150), (rows.min(), rows.max() + 1))
+
+    def test_gear_clips_at_the_top_left_without_wrapping(self) -> None:
+        empty = numpy.zeros((100, 100), dtype=bool)
+        head = BoundingBox(0, 0, 40, 40)
+        mask = paint_mask(empty, head, head, _GEAR, "sultan-kosmitow")
+        self.assertTrue(mask[0, 0])
+        self.assertFalse(mask[-1].any() or mask[:, -1].any())
+
+    def test_extra_pixels_cannot_claim_a_nearer_silhouette(self) -> None:
+        near = numpy.zeros_like(_silhouette())
+        near[50:60, 80:90] = True
+        far, front = owned_by_nearer((_silhouette(), near))
+        self.assertTrue(paint_mask(far, _PERSON, _HEAD, _GEAR, "tytus-bomba")[near].all())
+        self.assertFalse(paint_mask(far, _PERSON, _HEAD, _GEAR, "tytus-bomba", front)[near].any())
+
+    def test_torpeda_keeps_the_original_mask(self) -> None:
+        actual = paint_mask(_silhouette(), _PERSON, _HEAD, _GEAR, "chorazy-torpeda")
+        self.assertEqual(actual.tobytes(), _column_strip_mask(_silhouette(), _PERSON, _HEAD).tobytes())
+
+    def test_window_reaches_beyond_the_usual_context_to_include_the_gear(self) -> None:
+        mask = paint_mask(_silhouette(), _PERSON, _HEAD, _GEAR, "sultan-kosmitow")
+        window = inpaint_window(_PERSON, mask.shape, 0.2, 1328, mask)
+        self.assertEqual(10, window.region.top)
+
+    def test_report_counts_only_foreground_contacts_that_leave_the_boundary(self) -> None:
+        old = numpy.zeros((7, 7), dtype=bool)
+        old[2:5, 2:5] = True
+        new = old.copy()
+        new[1, 2:5] = True
+        foreground = numpy.zeros_like(old)
+        foreground[2:5, 3] = True
+        self.assertEqual((2, 1), edge_counts(old, new, foreground))
+        self.assertEqual((2, 0), edge_counts(old, old, foreground))
 
 
 class TestRoundedHeadroom(unittest.TestCase):
