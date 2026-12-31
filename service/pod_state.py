@@ -46,10 +46,8 @@ def _is_leftover_of_previous_pod(report: PodReport | None) -> bool:
 
 def observed_status(report: PodReport | None, running_containers: int, waiting_photos: int,
                     idle_seconds_before_sleep: int) -> PodStatus:
-    if running_containers == 0:
+    if running_containers == 0 or _is_leftover_of_previous_pod(report):
         return PodStatus(PodPhase.WAITING_FOR_GPU if waiting_photos > 0 else PodPhase.ASLEEP)
-    if _is_leftover_of_previous_pod(report):
-        return PodStatus(PodPhase.WAITING_FOR_GPU)
     is_idle = report.phase is PodPhase.READY and waiting_photos == 0
     return PodStatus(
             phase=report.phase,
