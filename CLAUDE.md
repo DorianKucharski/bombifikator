@@ -1271,7 +1271,7 @@ i karty jako strukturę. Tu postać jest podmiotem, a kompozycję trzyma maska.
   Pusty `BASE_MODEL_ID` pomija pobieranie Qwen-Image. Bez tych zmiennych instaluje to samo co dotąd.
   `sync_pod.sh` zostaje bez zmian, obrazki z tabeli `references` wysyła osobno `sync_edit_references.sh`.
 
-Ślepa próba, jeszcze nieuruchomiona. Te same 7 zdjęć i plan z `overlap_new_s42`, ziarna 42 i 7.
+W ślepej próbie użyliśmy tych samych 7 zdjęć i planu z `overlap_new_s42` oraz ziaren 42 i 7.
 Punktem odniesienia jest `cleanup_v2`, bo przy wyłączonych przełącznikach domyślne maski się nie zmieniły.
 Najpierw lokalnie w WSL, potem na podzie, na końcu znowu lokalnie:
 
@@ -1300,3 +1300,18 @@ Paski (oryginał | A | B) są w `data/output/edit_probe/blind/`, klucz w `key/ke
 Skrypt pomija gotowe ziarna, a po `--minutes` z brakującymi zdjęciami kończy się błędem. Paski powstają
 tylko wtedy, gdy oba ziarna i `cleanup_v2` mają wszystkie zdjęcia z planu. Szacunek: 54 edycje po ok. 80 s
 (A800, 40 kroków z CFG), pobranie 57,7 GB, razem ok. 2 h 20 min na A100 SXM za 2,19 USD/h, ok. 5,2 USD.
+
+## Wynik próby edycji całej osoby (2026-12-31, SHI-751, SHI-752, SHI-753)
+
+**Edycja przegrała z `cleanup_v2` w ślepej próbie.** Qwen-Image-Edit-2511 z jednym obrazkiem postaci,
+bez LoRA, wygrał 3 pary na 14 i przegrał 11, bez remisów (7 zdjęć, ziarna 42 i 7). Pod pracował
+123,18 min, co przy stawce z dyskiem dało 4,55 USD.
+
+- **Do pokazania** po edycji był tylko parking (1 z 7 zdjęć przy wymaganych 5). Na obu ziarnach
+  spod uchwytu walizki zniknęła prawdziwa nogawka. Trzecią parę edycja wygrała w aucie na ziarnie 42,
+  ale za Sułtanem została połowa sylwetki człowieka w okularach. Z `cleanup_v2` do pokazania była tylko kuchnia,
+  też na obu ziarnach.
+- **Przesądziła kompozycja.** Postacie dało się rozpoznać, ale w 11 z 14 wyników model nie zamalował
+  całej osoby. W masce zostawiał prawdziwą twarz, dłoń albo ubranie lub malował płaską białą albo
+  szarą plamę. W kuchni na ziarnie 42 przez hełm prześwitywała szafka, a na 7 wokół postaci została
+  biała obwódka i na rurze prawdziwa dłoń. `enabled` w `[transform.edit_painting]` zostaje wyłączony.
