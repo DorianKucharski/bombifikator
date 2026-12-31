@@ -1315,3 +1315,31 @@ bez LoRA, wygrał 3 pary na 14 i przegrał 11, bez remisów (7 zdjęć, ziarna 4
   całej osoby. W masce zostawiał prawdziwą twarz, dłoń albo ubranie lub malował płaską białą albo
   szarą plamę. W kuchni na ziarnie 42 przez hełm prześwitywała szafka, a na 7 wokół postaci została
   biała obwódka i na rurze prawdziwa dłoń. `enabled` w `[transform.edit_painting]` zostaje wyłączony.
+
+## Co zostaje z człowieka po edycji (SHI-765)
+
+`python -m scripts.edit_residue_report data /var/tmp/SHI-765` wypisuje raport i zapisuje tam
+`edit_residue.json`. Oba wyniki mierzymy na tych samych maskach edycji z planu `overlap_new_s42`.
+Sumujemy piksele 27 osób na dwóch ziarnach, więc wspólny fragment masek liczy się dla każdej osoby.
+Mamy tylko końcowe zdjęcia. Nie widać, co nadpisała kolejna postać.
+
+- Przy średniej bezwzględnej różnicy RGB poniżej 12 z 255 w oknie 7×7 edycja zachowała **12,41%**
+  maski, a `cleanup_v2` **5,13%**. W prostokącie głowy 15,92% i 4,91%, poza nim 11,26% i 5,20%.
+  Po poszerzeniu o `area_growth_ratio` 0,06 wychodzi 17,22% i 13,85%. Sam pierścień ma 43,13% i 60,80%,
+  bo zostaje w nim też tło. Na samej sylwetce jest 10,28% i 2,48%, bez windy 5,57% i 2,49%.
+- W pasie 7 px od brzegu maski jest 22,14% i 22,29%, w środku **11,84% i 4,12%**. W poszerzeniu
+  edycja zachowuje 47,71% na mieszanych polach siatki 16×16 i 15,25% na pełnych. W samej masce
+  to 16,13% i 12,40%. Mieszane pola obejmują tylko 16 776 z 19 132 024 pikseli maski i model może
+  je zmieniać. Osłabienie przywracania tła ma małe szanse pomóc.
+- Gdy sylwetka zajmuje mniej niż 30% okna, zostaje 19,16% maski, przy większym wypełnieniu 11,23%.
+  Poniżej 10% powierzchni zdjęcia zostaje 13,89%, od 10% wzwyż 11,76%. Bomba 15,87%, Sułtan 8,20%,
+  Torpeda 4,41%. Faraona w planie brak. Wszystkie osoby w windzie dostały Bombę, więc trudno oddzielić
+  wpływ obrazka postaci od zdjęcia.
+- Płaska biel i szarość (jasność ≥100, rozstęp kanałów ≤15, odchylenie jasności ≤4 w 7×7) zajmują
+  18,88% maski po edycji i 20,52% w `cleanup_v2`. Na wycinkach z windy próg różnicy łapie twarz
+  w okularach i twarz nad brodą na ziarnie 7. Próg płaskości łapie też białe mundury obok plamy.
+- **Jedna próba na później.** Podać edycji okno z `cleared/` po LaMa, zachowując już namalowane postacie.
+  Model odtwarza człowieka głęboko w masce, gdzie nadal widzi go na wejściu. To hipoteza, bo między
+  metodami zmienia się też model. Szacujemy szansę usunięcia głównej wady na 2 z 7 zdjęć (grupa i bar,
+  gdzie zostały twarze i ubrania). W windzie, aucie i kuchni zostają jeszcze plamy lub prześwity,
+  w kasynie zlane sylwetki. Nawet z udanym parkingiem nie liczymy na 5 z 7 do pokazania.
