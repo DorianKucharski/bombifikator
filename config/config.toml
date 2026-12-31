@@ -205,6 +205,25 @@ matte_model = "birefnet-general"
 matte_on_cpu = true
 min_matte_coverage = 0.4
 
+[transform.edit_painting]
+enabled = false
+model_id = "Qwen/Qwen-Image-Edit-2511"
+render_pixels = 1024
+context_ratio = 0.2
+area_growth_ratio = 0.06
+inference_steps = 40
+true_cfg_scale = 4.0
+use_character_loras = false
+instruction = "Replace the person in the middle of picture 1 with the cartoon character from picture 2 ({subject}), drawn as a flat 2D cartoon with heavy black outlines. Keep the pose, size and position of the person and what they hold. Keep everything else in picture 1 unchanged."
+negative_prompt = "photorealistic skin, human face, real person, blurry, deformed, extra limbs, several characters, watermark, text"
+references_dir = "data/references/cards"
+
+[transform.edit_painting.references]
+tytus-bomba = "data/training/single_klombu_clean/klombu_00.png"
+chorazy-torpeda = "data/training/single_torpeda/tuvvel_06.png"
+faraon-onanhutep = "data/training/single_brummok_clean/brummok_00.png"
+sultan-kosmitow = "data/training/iskaren_v2/iskaren_00.png"
+
 [transform.characters.tytus-bomba]
 token = "klombu"
 lora_path = "data/loras/klombu_v1/bombifikator_klombu_lora_v1_000001400.safetensors"
