@@ -68,12 +68,12 @@ def _required_record(backend: ServiceBackend, photo_id: str) -> PhotoRecord:
     if not is_photo_id(photo_id):
         raise HTTPException(status_code=404, detail="photo_not_found")
     live = _live_record(backend, photo_id)
-    if live is not None and live.is_running:
+    if live is not None and live.settled(backend.clock()).is_running:
         return live
     record = _newest(backend.refreshed_record(photo_id), live)
     if record is None:
         raise HTTPException(status_code=404, detail="photo_not_found")
-    return record
+    return record.settled(backend.clock())
 
 
 def _queue(backend: ServiceBackend, record: PhotoRecord) -> dict[str, Any]:
@@ -105,7 +105,9 @@ def create_web_api(backend: ServiceBackend) -> FastAPI:
     @api.get("/api/photos")
     def photos() -> list[dict[str, Any]]:
         records = backend.refreshed_records()[:MAX_LISTED_PHOTOS]
-        return [_newest(record, _live_record(backend, record.photo_id)).to_dict() for record in records]
+        live = {photo_id: PhotoRecord.from_dict(fields) for photo_id, fields in backend.live_records.items()}
+        now = backend.clock()
+        return [_newest(record, live.get(record.photo_id)).settled(now).to_dict() for record in records]
 
     @api.post("/api/photos", status_code=202)
     async def add_photo(request: Request) -> dict[str, Any]:

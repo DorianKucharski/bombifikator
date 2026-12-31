@@ -4,6 +4,8 @@ from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from typing import Any
 
+LONGEST_SILENCE_SECONDS = 20 * 60
+
 
 class PhotoStatus(StrEnum):
     QUEUED = "queued"
@@ -46,6 +48,10 @@ class PhotoRecord:
     @property
     def is_running(self) -> bool:
         return self.status not in (PhotoStatus.DONE, PhotoStatus.FAILED)
+
+    def settled(self, now: float) -> "PhotoRecord":
+        is_abandoned = self.is_running and now - self.changed_at > LONGEST_SILENCE_SECONDS
+        return replace(self, status=PhotoStatus.FAILED, failure=PhotoFailure.INTERNAL) if is_abandoned else self
 
     def queued_again(self, now: float) -> "PhotoRecord":
         return replace(self, status=PhotoStatus.QUEUED, person=0, failure=None, changed_at=now)

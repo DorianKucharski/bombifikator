@@ -1,6 +1,6 @@
 import unittest
 
-from service.photo_record import PhotoFailure, PhotoRecord, PhotoStatus
+from service.photo_record import LONGEST_SILENCE_SECONDS, PhotoFailure, PhotoRecord, PhotoStatus
 
 
 class TestPhotoRecord(unittest.TestCase):
@@ -16,6 +16,15 @@ class TestPhotoRecord(unittest.TestCase):
         failed = PhotoRecord.created("0" * 16, 1.0).finished(2.0).failed(PhotoFailure.INTERNAL, 3.0)
         again = failed.queued_again(4.0)
         self.assertEqual((1, None, True), (again.versions, again.failure, again.is_running))
+
+    def test_photo_left_by_a_lost_pod_counts_as_failed(self) -> None:
+        painting = PhotoRecord.created("0" * 16, 1.0).painting(1, 2, 2.0)
+        self.assertTrue(painting.settled(2.0 + LONGEST_SILENCE_SECONDS).is_running)
+        self.assertEqual(PhotoFailure.INTERNAL, painting.settled(3.0 + LONGEST_SILENCE_SECONDS).failure)
+
+    def test_finished_photo_stays_finished_after_a_long_time(self) -> None:
+        finished = PhotoRecord.created("0" * 16, 1.0).finished(2.0)
+        self.assertEqual(finished, finished.settled(3.0 + LONGEST_SILENCE_SECONDS))
 
 
 if __name__ == "__main__":

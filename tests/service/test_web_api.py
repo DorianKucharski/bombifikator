@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 
 from service.photo_library import PhotoLibrary
-from service.photo_record import PhotoRecord
+from service.photo_record import LONGEST_SILENCE_SECONDS, PhotoRecord
 from service.pod_state import PodPhase, PodStatus
 from service.web_api import MAX_PHOTO_BYTES, ServiceBackend, create_web_api
 
@@ -21,9 +21,10 @@ class TestWebApi(unittest.TestCase):
         self.started: list[str] = []
         self.live: dict[str, dict] = {}
         self.wake = Mock()
+        self.now = 5.0
         self.client = TestClient(create_web_api(ServiceBackend(
                 library=self.library, storage=Mock(), live_records=self.live, start_transform=self.started.append,
-                wake_pod=self.wake, pod_status=lambda: PodStatus(PodPhase.ASLEEP), clock=lambda: 5.0)))
+                wake_pod=self.wake, pod_status=lambda: PodStatus(PodPhase.ASLEEP), clock=lambda: self.now)))
         self.client.headers["Authorization"] = f"Bearer {self.library.access_key()}"
 
     def _added(self) -> str:
@@ -71,6 +72,13 @@ class TestWebApi(unittest.TestCase):
         self.assertEqual(1, self.client.get(f"/api/photos/{photo_id}").json()["versions"])
         self.assertEqual(JPEG + b"painted", self.client.get(f"/api/photos/{photo_id}/versions/1").content)
         self.assertEqual(404, self.client.get(f"/api/photos/{photo_id}/versions/2").status_code)
+
+    def test_photo_left_by_a_lost_pod_can_be_tried_again(self) -> None:
+        photo_id = self._added()
+        self.now += LONGEST_SILENCE_SECONDS + 1
+        self.assertEqual("failed", self.client.get("/api/photos").json()[0]["status"])
+        self.assertEqual(202, self.client.post(f"/api/photos/{photo_id}/versions").status_code)
+        self.assertEqual([photo_id, photo_id], self.started)
 
     def test_removed_photo_disappears_from_the_list(self) -> None:
         photo_id = self._added()
