@@ -1213,3 +1213,31 @@ porównywaliśmy z `cleanup_v2` na tym samym ziarnie. Tabela podaje wynik `neare
 Prywatne pliki są w `data/output/nearest_probe/`. Katalogi `nearest_first_s42/`, `nearest_first_s7/`
 i `farthest_first_s42/` zawierają wyniki i `depict_debug/`. Wersje po czyszczeniu mają przedrostek
 `cleaned_`. Paski do oceny są w `blind/`, klucz w `key/key.toml`, a pomiary w `repro/post_report.json`.
+
+## Zapas na nakrycie głowy postaci (SHI-713)
+
+W `[transform.depth_painting]` przełącznik `character_headgear_mask` jest domyślnie wyłączony.
+Po włączeniu (`BOMBIFIKATOR_TRANSFORM_DEPTH_PAINTING_CHARACTER_HEADGEAR_MASK=true`) dokładamy elipsę
+nad brodą z `found_head`. W tabeli `headgear` są szerokość i wysokość głowy w nakryciu względem twarzy
+z kart Bomby, Sułtana i Faraona. Zapas omija bliższe sylwetki. Torpeda zostaje bez zmian.
+Przy osobnym `cleanup` ustaw ten sam przełącznik co przy `depict`.
+
+`python -m scripts.headgear_mask_report` czyta przebiegi z `data/output/**/depict_debug`.
+W trzech przebiegach `nearest_probe` 24 374 ze 107 958 pikseli postaci na brzegu maski trafiło
+do wnętrza nowej maski (22,58%). Na `nearest_first_s42` w kasynie dla osoby 0 to 59,62%,
+w windzie dla osoby 1 to 45,24% (głowa szacowana). To pomiar miejsca na rysunek. Nie wiemy jeszcze,
+czy model domaluje brakujące fragmenty.
+
+Ślepa próba na świeżym podzie po zwykłej synchronizacji i przygotowaniu modeli, z katalogu repozytorium.
+Na początek lokalnie w WSL, potem na podzie, na końcu znowu lokalnie w osobnej kopii z `data/input`.
+Katalog wyników musi być nowy. Do oceny idzie tylko `blind/`, klucz zostaje w `key.toml`.
+
+```bash
+src=data/output/overlap_new_s42
+ssh runpod 'mkdir -p /root/bombifikator/data/output/overlap_new_s42'
+rsync -rlt "$src"/{plan.toml,masks,depth,prompts.pt} runpod:/root/bombifikator/data/output/overlap_new_s42/
+ssh runpod 'cd /root/bombifikator && .venv/bin/python -m scripts.run_headgear_probe render'
+mkdir -p data/output/headgear_probe
+rsync -rlt --exclude depth --exclude prompts.pt --exclude depict_debug runpod:/root/bombifikator/data/output/headgear_probe/ data/output/headgear_probe/
+.venv/bin/python -m scripts.run_headgear_probe blind
+```

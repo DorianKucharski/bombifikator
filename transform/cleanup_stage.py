@@ -31,7 +31,7 @@ def _painted_area(directory: Path, stem: str, shape: tuple[int, ...], tasks: tup
         mask = _read(paths[index], cv2.IMREAD_GRAYSCALE, shape)
         if index in planned:
             task = planned[index]
-            mask = paint_mask(mask, task.box, found_head(task.box, task.head, depth), depth)
+            mask = paint_mask(mask, task.box, found_head(task.box, task.head, depth), depth, task.slug)
         union |= mask > 0
     return union
 
