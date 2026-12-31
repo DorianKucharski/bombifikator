@@ -353,6 +353,52 @@ class CharacterLoraConfig:
                 character for character in self.characters if character.slug in slugs))
 
 
+def _reference_paths(table: Any) -> dict[str, Path]:
+    if not isinstance(table, dict):
+        raise ValueError("transform.edit_painting.references must map a character slug to an image path")
+    return {str(slug): Path(str(path)) for slug, path in table.items()}
+
+
+@dataclass(frozen=True)
+class EditPaintingConfig:
+    model_id: str
+    render_pixels: int
+    context_ratio: float
+    area_growth_ratio: float
+    inference_steps: int
+    true_cfg_scale: float
+    instruction: str
+    negative_prompt: str
+    references_dir: Path
+    references: dict[str, Path]
+    use_character_loras: bool = False
+    enabled: bool = False
+
+    def __post_init__(self) -> None:
+        if "{subject}" not in self.instruction:
+            raise ValueError("transform.edit_painting.instruction must contain the {subject} placeholder")
+        if self.area_growth_ratio < 0:
+            raise ValueError(f"area_growth_ratio must not be negative, got {self.area_growth_ratio}")
+
+    @classmethod
+    def from_config_provider(cls, config_provider: ConfigProvider) -> EditPaintingConfig:
+        return cls(
+                enabled=config_provider.get_bool("transform.edit_painting.enabled", cls.enabled),
+                model_id=config_provider.get_str("transform.edit_painting.model_id"),
+                render_pixels=config_provider.get_int("transform.edit_painting.render_pixels"),
+                context_ratio=config_provider.get_float("transform.edit_painting.context_ratio"),
+                area_growth_ratio=config_provider.get_float("transform.edit_painting.area_growth_ratio"),
+                inference_steps=config_provider.get_int("transform.edit_painting.inference_steps"),
+                true_cfg_scale=config_provider.get_float("transform.edit_painting.true_cfg_scale"),
+                instruction=config_provider.get_str("transform.edit_painting.instruction"),
+                negative_prompt=config_provider.get_str("transform.edit_painting.negative_prompt"),
+                use_character_loras=config_provider.get_bool("transform.edit_painting.use_character_loras",
+                                                             cls.use_character_loras),
+                references_dir=config_provider.get_path("transform.edit_painting.references_dir"),
+                references=_reference_paths(config_provider.get("transform.edit_painting.references", {})),
+        )
+
+
 @dataclass(frozen=True)
 class CleanupConfig:
     rim_pixels: int
