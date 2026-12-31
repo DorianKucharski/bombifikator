@@ -1380,3 +1380,19 @@ BOMBIFIKATOR_TRANSFORM_EDIT_PAINTING_USE_CLEARED_INPUT=true .venv/bin/python -m 
 
 W `$out/blind/` powstaje 14 pasków (oryginał | A | B). Klucz `$out/key/key.toml` otwórz po ocenie.
 W kluczu `edit` oznacza edycję po LaMa. Osobny katalog chroni wyniki SHI-751 przed nadpisaniem.
+
+## Serwis i apka na Androida, 2026-12-31
+
+Strona: https://bombifikator.dorian-kucharsky.workers.dev. Tylko dla Doriana, wejście tajnym linkiem.
+Klucz powstaje na serwerze w pliku `access_key` na wolumenie `bombifikator-photos`. Nie trafia do repo ani do APK.
+
+- `service/` działa na Modal. Pod budzi się przy pierwszym zdjęciu i zasypia po 5 minutach bezczynności.
+  Pobudka z ładowaniem modeli trwa ok. 1,5 do 2,5 minuty, potem jedna osoba ok. 25 do 35 sekund.
+  Pamięć GPU dochodzi do 80 GB, dlatego karty 80 GB odpadają. Zostają RTX PRO 6000 i zapasowo H200.
+- `web/` to Worker na Cloudflare: strona i przekazywanie `/api` do Modal. `android/` to apka wokół tej strony.
+- **Jedna osoba na zdjęciu:** serwis włącza `head_area_mask` i wyłącza `cleanup`. Na parkingu czyszczenie wymazało
+  szary hełm w 2 z 3 wersji, a w trzeciej wąska maska ucięła go z boków. Po zmianie hełm był na tych samych trzech
+  ziarnach. Przy kilku osobach zostają ustawienia z `config/config.toml`.
+- Wdrożenie serwera: `modal deploy service/modal_app.py`. Strona: `npx -y wrangler deploy` w katalogu `web/`.
+- APK buduje workflow `Android`. Pobrany plik kładziemy przed wdrożeniem strony jako `web/public/bombifikator.apk`
+  (jest w `.gitignore`). Każda budowa ma inny podpis, więc przed aktualizacją trzeba odinstalować starą apkę.

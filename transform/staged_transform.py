@@ -3,6 +3,7 @@ from __future__ import annotations
 import gc
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import cv2
 import numpy
@@ -49,6 +50,7 @@ from transform.qwen_edit_painter import QwenEditPainter
 from transform.transform_config import (CharacterLoraConfig, CleanupConfig, DepthPaintingConfig, DescriptionConfig,
                                         EditPaintingConfig, MatchingConfig, RenderingConfig, SegmentationConfig,
                                         TransformPaths)
+from transform.warm_models import WarmModels
 
 LOGGER = get_logger("transform.staged_transform")
 
@@ -157,8 +159,7 @@ def _described_people(plan: _PhotoPlan) -> tuple[PersonInstance, ...]:
 
 
 def _erase_people(plans: tuple[_PhotoPlan, ...], weights_dir: Path, rendering: RenderingConfig,
-                  output_dir: Path) -> None:
-    inpainter = None
+                  output_dir: Path, inpainter: LamaInpainter | None = None) -> None:
     for plan in plans:
         already_erased = cv2.imread(str(plate_path(output_dir, plan.image_path.stem)))
         if already_erased is not None and already_erased.shape == plan.image.shape:
@@ -184,8 +185,9 @@ def _shifted(head: BoundingBox, box: BoundingBox) -> BoundingBox:
                        bottom=head.bottom + box.top)
 
 
-def _person_heads(plans: tuple[_PhotoPlan, ...], rendering: RenderingConfig) -> dict[tuple[str, int], BoundingBox]:
-    locator = HeadLocator(rendering)
+def _person_heads(plans: tuple[_PhotoPlan, ...], rendering: RenderingConfig,
+                  warm_locator: HeadLocator | None = None) -> dict[tuple[str, int], BoundingBox]:
+    locator = warm_locator or HeadLocator(rendering)
     heads = {}
     for plan in plans:
         for person in _described_people(plan):
@@ -253,7 +255,8 @@ def _trained_characters(paths: TransformPaths, matching: MatchingConfig,
 
 def encode_stage(input_dir: Path, output_dir: Path, paths: TransformPaths, segmentation: SegmentationConfig,
                  description: DescriptionConfig, matching: MatchingConfig, rendering: RenderingConfig,
-                 loras: CharacterLoraConfig, depth: DepthPaintingConfig) -> tuple[PaintingTask, ...]:
+                 loras: CharacterLoraConfig, depth: DepthPaintingConfig,
+                 warm: WarmModels | None = None) -> tuple[PaintingTask, ...]:
     for directory in (output_dir, output_dir / PLATES_DIR_NAME, output_dir / RENDERS_DIR_NAME,
                       output_dir / MASKS_DIR_NAME, output_dir / DEPTH_DIR_NAME):
         ensure_directory(directory)
@@ -266,7 +269,7 @@ def encode_stage(input_dir: Path, output_dir: Path, paths: TransformPaths, segme
             effort=description.effort,
     )
     system_prompt = build_system_prompt(characters)
-    detector = PersonDetector(segmentation)
+    detector = warm.detector if warm else PersonDetector(segmentation)
     plans = tuple(
             plan for plan in
             (_planned_photo(detector, client, system_prompt, path) for path in _photo_paths(input_dir))
@@ -276,13 +279,13 @@ def encode_stage(input_dir: Path, output_dir: Path, paths: TransformPaths, segme
     _released()
     LOGGER.info("planning finished: photos=%d", len(plans))
 
-    heads = _person_heads(plans, rendering)
-    _erase_people(plans, paths.weights_dir, rendering, output_dir)
+    heads = _person_heads(plans, rendering, warm.head_locator if warm else None)
+    _erase_people(plans, paths.weights_dir, rendering, output_dir, warm.inpainter if warm else None)
     _write_masks(plans, output_dir)
     _write_depths(plans, output_dir)
     tasks = _painting_tasks(plans, {character.slug: character for character in characters}, loras, rendering, heads,
                             close_up_rule(rendering, depth))
-    encoder = QwenPromptEncoder(rendering)
+    encoder = warm.encoder if warm else QwenPromptEncoder(rendering)
     LOGGER.info("prompt encoder on gpu: free_gb=%.1f", _free_gigabytes())
     encoded = {prompt: encoder.encode(prompt)
                for prompt in (CHARACTER_NEGATIVE_PROMPT, FILL_PROMPT, FILL_NEGATIVE_PROMPT, DEPTH_NEGATIVE_PROMPT)
@@ -591,9 +594,9 @@ def _cleared_photo(inpainter: LamaInpainter, photo: numpy.ndarray, tasks: tuple[
 
 
 def _clear_people(photos: dict[str, Path], tasks_by_photo: dict[str, list[PaintingTask]], output_dir: Path,
-                  weights_dir: Path, rendering: RenderingConfig, depth: DepthPaintingConfig) -> None:
+                  weights_dir: Path, rendering: RenderingConfig, depth: DepthPaintingConfig,
+                  inpainter: LamaInpainter | None = None) -> None:
     ensure_directory(output_dir / CLEARED_DIR_NAME)
-    inpainter = None
     for photo_stem, photo_tasks in tasks_by_photo.items():
         if photo_stem not in photos or cleared_path(output_dir, photo_stem).is_file():
             continue
@@ -626,7 +629,8 @@ def _painting_sequence(tasks: tuple[PaintingTask, ...], disparity: numpy.ndarray
 def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, cleared: numpy.ndarray,
                     disparity: numpy.ndarray, tasks: tuple[PaintingTask, ...], encoded: dict[str, EncodedPrompt],
                     output_dir: Path, rendering: RenderingConfig, depth: DepthPaintingConfig,
-                    cleanup: CleanupConfig) -> numpy.ndarray:
+                    cleanup: CleanupConfig,
+                    on_person: Callable[[int, int], None] | None = None) -> numpy.ndarray:
     photo_shape = cleared.shape
     sequence = _painting_sequence(tasks, disparity, output_dir, depth)
     nearest_first = depth.paint_order == "nearest_first"
@@ -637,6 +641,8 @@ def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, clear
     protected = numpy.zeros_like(union)
     canvas = cleared
     for rank, (task, original) in enumerate(sequence):
+        if on_person is not None:
+            on_person(rank + 1, len(sequence))
         union |= original > 0
         mask = original & ~protected
         head = found_head(task.box, task.head, depth)
@@ -678,7 +684,8 @@ def _depicted_photo(painter: QwenDepthPainter, remover: BackgroundRemover, clear
 
 
 def depict_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: CharacterLoraConfig,
-                 rendering: RenderingConfig, depth: DepthPaintingConfig, cleanup: CleanupConfig) -> int:
+                 rendering: RenderingConfig, depth: DepthPaintingConfig, cleanup: CleanupConfig,
+                 warm: WarmModels | None = None, on_person: Callable[[int, int], None] | None = None) -> int:
     tasks = read_plan(output_dir / PLAN_FILE_NAME)
     encoded: dict[str, EncodedPrompt] = torch.load(output_dir / PROMPTS_FILE_NAME, weights_only=False)
     ensure_directory(output_dir / DEPICTED_DIR_NAME)
@@ -686,9 +693,9 @@ def depict_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: Ch
     tasks_by_photo: dict[str, list[PaintingTask]] = {}
     for task in tasks:
         tasks_by_photo.setdefault(task.photo_stem, []).append(task)
-    _clear_people(photos, tasks_by_photo, output_dir, weights_dir, rendering, depth)
-    painter = None
-    remover = None
+    _clear_people(photos, tasks_by_photo, output_dir, weights_dir, rendering, depth, warm.inpainter if warm else None)
+    painter = warm.painter if warm else None
+    remover = warm.remover if warm else None
     finished = 0
     for photo_stem, photo_tasks in tasks_by_photo.items():
         if depicted_path(output_dir, photo_stem).is_file():
@@ -707,7 +714,7 @@ def depict_stage(input_dir: Path, output_dir: Path, weights_dir: Path, loras: Ch
                     frozenset(task.slug for task in tasks)).characters)
             remover = BackgroundRemover(depth.matte_model, depth.matte_on_cpu)
         depicted = _depicted_photo(painter, remover, cleared, disparity, tuple(photo_tasks), encoded, output_dir,
-                                   rendering, depth, cleanup)
+                                   rendering, depth, cleanup, on_person)
         cv2.imwrite(str(depicted_path(output_dir, photo_stem)), depicted)
         finished += 1
         LOGGER.info("depicted photo finished: photo=%s people=%d", photo_stem, len(photo_tasks))
